@@ -39,6 +39,7 @@ export interface RetryActivityLog extends Pick<
   contact?: { name: string | null; phone: string | null } | null;
   reservation_reference?: string | null;
   job_status?: string;
+  has_active_continuation?: boolean;
   job_attempt_count?: number;
   failure_reason?: ActivityFailureReason;
   steps_executed: {

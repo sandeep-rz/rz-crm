@@ -109,7 +109,7 @@ class PmsReconciliationStoreError extends Error {
 
 function safeFailure(error: unknown): string {
   if (error instanceof PmsProviderError) {
-    return `provider_${error.code}: PMS reservation listing failed.`;
+    return `provider_${error.code}${error.diagnostics?.httpStatus ? `_http_${error.diagnostics.httpStatus}` : ''}: PMS reservation listing failed.`;
   }
   if (error instanceof PmsGuestSyncError) {
     return 'CRM mapped guest reconciliation failed.';

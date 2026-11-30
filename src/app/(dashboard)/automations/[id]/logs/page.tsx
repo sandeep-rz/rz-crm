@@ -86,7 +86,7 @@ export default function AutomationLogsPage({
           log.trigger_job_execution_state === 'processing' ||
           log.job_status === 'scheduled' ||
           log.job_status === 'processing' ||
-          log.status === 'partial'
+          (log.status === 'partial' && log.has_active_continuation === true)
       )
     )
       return;
@@ -406,7 +406,7 @@ export default function AutomationLogsPage({
 function executionStatus(log: RetryActivityLog) {
   return log.trigger_job_execution_state === 'processing'
     ? 'processing'
-    : log.status === 'partial'
+    : log.status === 'partial' && log.has_active_continuation === true
       ? 'queued'
       : log.status === 'success'
         ? 'completed'

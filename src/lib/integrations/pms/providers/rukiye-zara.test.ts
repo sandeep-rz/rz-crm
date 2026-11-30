@@ -232,7 +232,7 @@ describe('Rukiye Zara PMS provider adapter', () => {
     expect(result.items[0].occupancy.adults).toBeNull();
   });
 
-  it('maps an aborted request to a safe temporary failure', async () => {
+  it('maps an aborted request to a distinct timeout', async () => {
     const fetchImpl = async (_input: RequestInfo | URL, init?: RequestInit) => {
       await new Promise((resolve, reject) => {
         const signal = init?.signal;
@@ -254,7 +254,7 @@ describe('Rukiye Zara PMS provider adapter', () => {
           timeoutMs: 1,
         })
       ).getProperty({ integration: {} as never, externalPropertyId: '1' })
-    ).rejects.toMatchObject({ code: 'upstream_temporary' });
+    ).rejects.toMatchObject({ code: 'timeout' });
   });
 });
 

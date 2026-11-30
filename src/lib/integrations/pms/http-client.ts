@@ -57,36 +57,49 @@ export class PmsHttpClient {
         url.searchParams.set(key, String(value));
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    let response: Response;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new PmsProviderError('timeout', 'RZ PMS API request timed out.'));
+      }, this.timeoutMs);
+    });
+    const request = async () => {
+      let response: Response;
+      try {
+        response = await this.fetchImpl(url, {
+          method: 'GET',
+          headers: {
+            accept: 'application/json',
+            authorization: `Bearer ${this.secret}`,
+            'x-rz-key-id': this.keyId,
+          },
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+      } catch {
+        if (controller.signal.aborted)
+          throw new PmsProviderError('timeout', 'RZ PMS API request timed out.');
+        throw new PmsProviderError('upstream_temporary', 'RZ PMS API request failed.');
+      }
+      try {
+        this.checkStatus(response);
+      } catch (error) {
+        if (error instanceof PmsProviderError)
+          throw new PmsProviderError(error.code, error.message, undefined, { httpStatus: response.status });
+        throw error;
+      }
+      try {
+        return (await response.json()) as T;
+      } catch {
+        throw new PmsProviderError('invalid_response', 'RZ PMS API returned invalid JSON.');
+      }
+    };
     try {
-      response = await this.fetchImpl(url, {
-        method: 'GET',
-        headers: {
-          accept: 'application/json',
-          authorization: `Bearer ${this.secret}`,
-          'x-rz-key-id': this.keyId,
-        },
-        signal: controller.signal,
-      });
-    } catch (error) {
-      throw new PmsProviderError(
-        'upstream_temporary',
-        'RZ PMS API request failed.',
-        error
-      );
+      return await Promise.race([deadline, request()]);
     } finally {
       clearTimeout(timer);
-    }
-    this.checkStatus(response);
-    try {
-      return (await response.json()) as T;
-    } catch (error) {
-      throw new PmsProviderError(
-        'invalid_response',
-        'RZ PMS API returned invalid JSON.',
-        error
-      );
+      controller.abort();
     }
   }
 

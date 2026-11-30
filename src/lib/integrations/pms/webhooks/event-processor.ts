@@ -141,7 +141,7 @@ function safeFailure(error: unknown): {
   }
 
   if (error instanceof PmsProviderError) {
-    const retryable = ['rate_limited', 'upstream_temporary'].includes(
+    const retryable = ['rate_limited', 'upstream_temporary', 'timeout'].includes(
       error.code
     );
 

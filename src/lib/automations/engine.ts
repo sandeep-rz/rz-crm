@@ -658,6 +658,11 @@ async function requirePmsContact(step: AutomationStep, args: ExecuteArgs): Promi
   const reservationId=args.context.reservation?.reservation_id;
   if (!reservationId) throw new PmsContactBlocked(step);
   const current=await loadReservationAutomationContext(reservationId,args.automation.account_id);
+  if (current && ((args.triggerEvent === 'reservation_confirmed' && current.reservation_status !== 'confirmed') ||
+      (args.triggerEvent !== 'reservation_cancelled' && current.reservation_status === 'cancelled') ||
+      (args.triggerEvent === 'reservation_cancelled' && current.reservation_status !== 'cancelled'))) {
+    throw new Error('reservation_context_unavailable');
+  }
   if (!current || current.guest_identity_unresolved || current.historical_alias ||
       current.contact_id !== args.contactId ||
       current.reservation_updated_at !== args.context.reservation?.reservation_updated_at)
@@ -831,9 +836,9 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
         // Save successful steps before the blocked step; parent scopes do the
         // same while the exception propagates. Nothing has been sent at the
         // blocked step, so restarting there is safe.
-        await appendResults(args.logId, results,
-          args.parentStepId === null ? 'partial' : null,
-          null, args.triggerJobExecution);
+        // The parking RPC owns the transition to partial/completed. Keep the
+        // execution processing until its continuation is durably inserted.
+        await appendResults(args.logId, results, null, null, args.triggerJobExecution);
         throw err;
       }
       const msg =
@@ -971,8 +976,10 @@ export async function executeAutomationStep(
   try {
     const detail = await executeAction(step, {
       ...args,
-      onBeforeMeta: () =>
-        record({ step_id: step.id, reason: 'whatsapp_unknown' }),
+      onBeforeMeta: async () => {
+        await requirePmsContact(step, args);
+        await record({ step_id: step.id, reason: 'whatsapp_unknown' });
+      },
       onMetaAccepted: async (messageId) => {
         accepted = true;
         await record({

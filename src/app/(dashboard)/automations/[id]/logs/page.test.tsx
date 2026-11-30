@@ -406,3 +406,14 @@ it('explains blocked WhatsApp retries without exposing provider IDs', async () =
     )
   ).toBe(false);
 });
+
+ it('shows partial executions as queued only with a live continuation', async () => {
+  logs = [
+    { ...base, id: 'orphan', status: 'partial', job_status: 'completed', trigger_job_execution_state: 'completed', manual_retry_state: 'already_completed', has_active_continuation: false, steps_executed: [] },
+    { ...base, id: 'parked', status: 'partial', job_status: 'completed', trigger_job_execution_state: 'completed', manual_retry_state: 'already_completed', has_active_continuation: true, steps_executed: [] },
+  ];
+  await load();
+  const rows = host.querySelectorAll('tr[data-execution]');
+  expect(rows[0].textContent).toContain('Failed');
+  expect(rows[1].textContent).toMatch(/queued/i);
+});

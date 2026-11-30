@@ -56,6 +56,19 @@ export async function GET(
         reservation?: { reservation_code: string | null } | null;
       } | null;
     })[];
+    const partialIds = rows.filter((log) => log.status === 'partial').map((log) => log.id);
+    const activeContinuations = new Set<string>();
+    if (partialIds.length) {
+      const { data: continuations, error: continuationError } = await db
+        .from('automation_pending_executions')
+        .select('log_id')
+        .eq('account_id', account.accountId)
+        .eq('automation_id', id)
+        .in('log_id', partialIds)
+        .in('status', ['pending', 'running', 'blocked_contact']);
+      if (continuationError) throw new Error('lookup_failed');
+      for (const row of continuations ?? []) activeContinuations.add(row.log_id);
+    }
     const ids = rows.filter((log) => log.trigger_job_id).map((log) => log.id);
     const eligibility = new Map<string, ActivityRetryState>();
     if (ids.length && hasMinRole(account.role, 'agent')) {
@@ -99,8 +112,9 @@ export async function GET(
       reservation_reference:
         log.trigger_job?.reservation?.reservation_code ?? null,
       job_status: log.trigger_job?.status,
+      has_active_continuation: activeContinuations.has(log.id),
       job_attempt_count: log.trigger_job?.attempt_count,
-      ...(log.status === 'failed'
+      ...(log.status === 'failed' || (log.status === 'partial' && !activeContinuations.has(log.id))
         ? {
             failure_reason: failureReason(
               log.error_message,

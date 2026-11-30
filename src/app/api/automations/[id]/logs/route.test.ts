@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   filters: [] as [string, string, unknown][],
   automation: {} as unknown,
   logs: [] as unknown[],
+  continuations: [] as unknown[],
   dbError: null as unknown,
 }));
 vi.mock('@/lib/auth/account', () => ({
@@ -21,12 +22,16 @@ vi.mock('@/lib/automations/admin-client', () => ({
           h.filters.push([table, key, value]);
           return q;
         },
+        in: (key: string, value: unknown) => {
+          h.filters.push([table, key, value]);
+          return q;
+        },
         order: () => q,
         limit: () => q,
         maybeSingle: () => q,
         then: (resolve: (value: unknown) => unknown) =>
           Promise.resolve({
-            data: table === 'automations' ? h.automation : h.logs,
+            data: table === 'automations' ? h.automation : table === 'automation_pending_executions' ? h.continuations : h.logs,
             error: h.dbError,
           }).then(resolve),
       };
@@ -51,6 +56,7 @@ beforeEach(() => {
     },
   ];
   h.dbError = null;
+  h.continuations = [];
   h.auth.mockResolvedValue({ accountId: 'active-account', role: 'agent' });
   h.states.mockResolvedValue({
     data: [{ log_id: 'execution', retry_state: 'eligible' }],
@@ -229,4 +235,14 @@ it('exposes only a safe retry-block reason and hides accepted provider IDs', asy
   expect(JSON.stringify(body)).not.toMatch(
     /PRIVATE|provider_message_id|retry_safety/
   );
+});
+
+it('reports active continuations only for account-scoped partial executions', async () => {
+  h.logs = [{ id: 'parked', status: 'partial' }, { id: 'orphan', status: 'partial' }];
+  h.continuations = [{ log_id: 'parked' }];
+  const body = await (await GET(request, params)).json();
+  expect(body.logs.map((log: { has_active_continuation: boolean }) => log.has_active_continuation)).toEqual([true, false]);
+  expect(h.filters).toContainEqual(['automation_pending_executions', 'account_id', 'active-account']);
+  expect(h.filters).toContainEqual(['automation_pending_executions', 'automation_id', id]);
+  expect(h.filters).toContainEqual(['automation_pending_executions', 'status', ['pending', 'running', 'blocked_contact']]);
 });

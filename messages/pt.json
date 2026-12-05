@@ -1326,7 +1326,8 @@
         "partial": "parcial",
         "failed": "Falhou",
         "completed": "Concluída",
-        "queued": "Agendada / na fila"
+        "queued": "Agendada / na fila",
+        "blockedContact": "Aguardando telefone válido do hóspede"
       },
       "back": "Voltar",
       "backAria": "Voltar",
@@ -1342,6 +1343,7 @@
         "variables": "Não foi possível carregar os dados da mensagem. Verifique a reserva e a integração.",
         "reservation": "Os dados da reserva estão indisponíveis. Verifique a sincronização.",
         "recipient": "Verifique os dados de contato do hóspede antes de tentar novamente.",
+        "contactExpired": "O prazo de recuperação do contato expirou ou a reserva terminou. Mensagem não enviada.",
         "templateSend": "Não foi possível enviar o modelo do WhatsApp. Verifique o modelo e a conexão.",
         "generic": "Esta automação não pôde terminar. Revise as configurações antes de tentar novamente."
       },

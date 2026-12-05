@@ -24,6 +24,7 @@ const GUEST_SLICE_SIZE = 5;
 
 export interface ReconciliationCheckpoint {
   cursor: string | null;
+  updatedSince: string | null;
   seenCursors: string[];
   watermark?: string;
   reservationsDone: boolean;
@@ -155,7 +156,7 @@ export async function reconcilePmsProperty(
   let reservationsProcessed = 0;
   let guestsChecked = 0;
   const checkpoint: ReconciliationCheckpoint = claim.checkpoint ? structuredClone(claim.checkpoint) : {
-    cursor: null, seenCursors: [], reservationsDone: false, guestOffset: 0,
+    cursor: null, updatedSince: claim.lastReconciledAt, seenCursors: [], reservationsDone: false, guestOffset: 0,
     startedAt: claim.processingStartedAt, reservationsProcessed: 0,
   };
   const deadline = Date.now() + (dependencies.sliceBudgetMs ?? SLICE_BUDGET_MS);
@@ -219,7 +220,7 @@ export async function reconcilePmsProperty(
       checkpoint.reservationsProcessed += page.items.length;
       await store.saveCheckpoint(claim, checkpoint, false);
       pages++;
-      if (Date.now() >= deadline || pages >= (dependencies.maxPages ?? 2)) return await yieldSlice();
+      if (Date.now() >= deadline || (page.hasMore && pages >= (dependencies.maxPages ?? 2))) return await yieldSlice();
     }
 
     // Rotate through existing mapped PMS guests; no directory-only guests.
@@ -362,7 +363,7 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
 
     const { data: properties, error: propertyError } = await this.admin
       .from('pms_properties')
-      .select('id, last_reconciled_at, reconciliation_checkpoint')
+      .select('id, last_reconciled_at, reconciliation_checkpoint, initial_sync_source_watermark, metadata')
       .in(
         'id',
         claimedRows.map((row) => row.property_id as string)
@@ -378,7 +379,10 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
       propertyId: row.property_id as string,
       accountId: row.account_id as string,
       externalPropertyId: row.external_property_id as string,
-      lastReconciledAt: watermarks.get(row.property_id as string)?.last_reconciled_at ?? null,
+      lastReconciledAt: watermarks.get(row.property_id as string)?.last_reconciled_at ??
+        (watermarks.get(row.property_id as string)?.metadata &&
+         Object.hasOwn(watermarks.get(row.property_id as string)!.metadata, 'canonical_v2_previous_watermark')
+          ? null : watermarks.get(row.property_id as string)?.initial_sync_source_watermark ?? null),
       checkpoint: watermarks.get(row.property_id as string)?.reconciliation_checkpoint as ReconciliationCheckpoint | null,
       integration: {
         integrationId: row.pms_integration_id as string,

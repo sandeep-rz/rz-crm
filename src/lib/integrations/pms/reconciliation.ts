@@ -180,7 +180,7 @@ export async function reconcilePmsProperty(
         cursor: checkpoint.cursor,
         // The PMS contract is inclusive (>=). Re-reading the boundary row is
         // intentional and safe because syncPmsReservation is idempotent.
-        updatedSince: claim.lastReconciledAt,
+        updatedSince: checkpoint.updatedSince,
       });
 
       if (page.syncWatermark) {
@@ -381,7 +381,7 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
       externalPropertyId: row.external_property_id as string,
       lastReconciledAt: watermarks.get(row.property_id as string)?.last_reconciled_at ??
         (watermarks.get(row.property_id as string)?.metadata &&
-         Object.hasOwn(watermarks.get(row.property_id as string)!.metadata, 'canonical_v2_previous_watermark')
+         Object.prototype.hasOwnProperty.call(watermarks.get(row.property_id as string)!.metadata, 'canonical_v2_previous_watermark')
           ? null : watermarks.get(row.property_id as string)?.initial_sync_source_watermark ?? null),
       checkpoint: watermarks.get(row.property_id as string)?.reconciliation_checkpoint as ReconciliationCheckpoint | null,
       integration: {
@@ -417,7 +417,7 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
         reconciliation_status: 'completed',
         reconciliation_checkpoint: null,
         reconciliation_started_at: null,
-        last_reconciled_at: syncWatermark ?? claim.lastReconciledAt,
+        last_reconciled_at: syncWatermark ?? claim.checkpoint?.updatedSince ?? claim.lastReconciledAt,
         last_reconciliation_error: null,
         reconciliation_next_attempt_at: null,
       })

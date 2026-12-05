@@ -59,14 +59,16 @@ function reservation(id: string) {
 class SyncStore implements InitialSyncStore {
   claimResult: InitialSyncClaim | null = claim;
   completed = false;
+  sourceWatermark?: string;
   failed: string | null = null;
   async claimProperty() {
     const result = this.claimResult;
     this.claimResult = null;
     return result;
   }
-  async markCompleted() {
+  async markCompleted(input: Parameters<InitialSyncStore['markCompleted']>[0]) {
     this.completed = true;
+    this.sourceWatermark = input.sourceWatermark;
   }
   async markFailed(input: {
     propertyId: string;
@@ -143,10 +145,11 @@ describe('initial PMS property synchronization', () => {
         provider([
           {
             items: [reservation('one')],
+            syncWatermark: '2026-09-28T10:00:00Z',
             nextCursor: 'cursor-1',
             hasMore: true,
           },
-          { items: [reservation('two')], nextCursor: null, hasMore: false },
+          { items: [reservation('two')], nextCursor: null, hasMore: false, syncWatermark: '2026-09-28T11:00:00Z' },
         ]),
     });
     expect(result).toMatchObject({
@@ -154,6 +157,7 @@ describe('initial PMS property synchronization', () => {
       reservationsProcessed: 2,
     });
     expect(store.completed).toBe(true);
+    expect(store.sourceWatermark).toBe('2026-09-28T10:00:00.000Z');
   });
 
   it('fails safely when pagination claims more without advancing', async () => {

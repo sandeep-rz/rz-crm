@@ -4,6 +4,7 @@ import { runPmsReservationReconciliationWorker } from '@/lib/integrations/pms/re
 import { authorizePmsWorkerRequest } from '@/lib/integrations/pms/worker-auth';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   const authorization = authorizePmsWorkerRequest(request);

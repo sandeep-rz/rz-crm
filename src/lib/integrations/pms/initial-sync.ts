@@ -33,6 +33,7 @@ export interface InitialSyncStore {
     propertyId: string;
     completedAt: string;
     lastSyncedAt: string;
+    sourceWatermark?: string;
   }): Promise<void>;
   markFailed(input: {
     propertyId: string;
@@ -101,6 +102,7 @@ export async function runInitialPmsPropertySync(
       options.reservationStore ?? new SupabasePmsReservationSyncStore();
     let cursor: string | null = null;
     const seenCursors = new Set<string>();
+    let sourceWatermark: string | undefined;
 
     while (true) {
       const page = await provider.listReservations({
@@ -109,6 +111,11 @@ export async function runInitialPmsPropertySync(
         limit: PMS_INITIAL_SYNC_PAGE_SIZE,
         cursor,
       });
+      if (page.syncWatermark) {
+        const ms = Date.parse(page.syncWatermark);
+        if (!Number.isFinite(ms)) throw new Error('Invalid PMS watermark');
+        sourceWatermark = new Date(Math.min(ms, sourceWatermark ? Date.parse(sourceWatermark) : ms)).toISOString();
+      }
       for (const reservation of page.items) {
         const result = await syncPmsReservation(
           {
@@ -141,6 +148,7 @@ export async function runInitialPmsPropertySync(
       propertyId,
       completedAt,
       lastSyncedAt: completedAt,
+      sourceWatermark,
     });
     return {
       propertyId,
@@ -252,6 +260,7 @@ export class SupabaseInitialSyncStore implements InitialSyncStore {
     propertyId: string;
     completedAt: string;
     lastSyncedAt: string;
+    sourceWatermark?: string;
   }) {
     const { error } = await this.admin
       .from('pms_properties')
@@ -259,6 +268,7 @@ export class SupabaseInitialSyncStore implements InitialSyncStore {
         initial_sync_status: 'completed',
         initial_sync_completed_at: input.completedAt,
         last_synced_at: input.lastSyncedAt,
+        initial_sync_source_watermark: input.sourceWatermark ?? null,
         last_sync_error: null,
       })
       .eq('id', input.propertyId)

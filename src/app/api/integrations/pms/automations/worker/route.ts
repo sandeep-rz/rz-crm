@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { runPendingExecutionWorker } from '@/lib/automations/pending-worker';
 import { runPmsAutomationJobWorker } from '@/lib/automations/pms-worker';
 import { authorizePmsWorkerRequest } from '@/lib/integrations/pms/worker-auth';
 
@@ -17,7 +18,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   try {
-    return NextResponse.json(await runPmsAutomationJobWorker());
+    const triggers = await runPmsAutomationJobWorker();
+    const continuations = await runPendingExecutionWorker();
+    return NextResponse.json({ ...triggers, continuations });
   } catch {
     return NextResponse.json(
       { error: 'PMS automation worker failed.' },

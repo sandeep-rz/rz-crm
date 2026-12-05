@@ -1326,7 +1326,8 @@
         "partial": "partial",
         "failed": "Failed",
         "completed": "Completed",
-        "queued": "Scheduled / queued"
+        "queued": "Scheduled / queued",
+        "blockedContact": "Waiting for valid guest phone"
       },
       "back": "Back",
       "backAria": "Back",
@@ -1342,6 +1343,7 @@
         "variables": "Required message details could not be loaded. Check the reservation and integration.",
         "reservation": "Reservation details are unavailable. Check the reservation sync.",
         "recipient": "Check the guest’s contact details before retrying.",
+        "contactExpired": "Contact recovery expired or reservation already ended. Message not sent.",
         "templateSend": "The WhatsApp template could not be sent. Check the template and WhatsApp connection.",
         "generic": "This automation could not finish. Review its settings before retrying."
       },

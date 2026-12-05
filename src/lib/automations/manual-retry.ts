@@ -22,6 +22,7 @@ export type ActivityFailureReason =
   | 'variables'
   | 'reservation'
   | 'recipient'
+  | 'contactExpired'
   | 'templateSend'
   | 'generic';
 export interface RetryActivityLog extends Pick<
@@ -40,6 +41,7 @@ export interface RetryActivityLog extends Pick<
   reservation_reference?: string | null;
   job_status?: string;
   has_active_continuation?: boolean;
+  contact_recovery_state?: 'waiting' | 'expired';
   job_attempt_count?: number;
   failure_reason?: ActivityFailureReason;
   steps_executed: {

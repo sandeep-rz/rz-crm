@@ -343,6 +343,24 @@ export async function resumePendingExecution(pending: {
     const reservation = await loadReservationAutomationContext(
       job.pms_reservation_id, pending.account_id, db
     );
+    // Contact recovery is bounded even if the row was already claimed or
+    // canonical guest identity remains unresolved. Do not replay past confirmations.
+    const recoveryExpired = Boolean(pending.contact_recovery_expires_at &&
+      Date.parse(pending.contact_recovery_expires_at) <= Date.now());
+    const pastConfirmation = Boolean(
+      pending.blocked_step_id && job.trigger_type === 'reservation_confirmed' &&
+      reservation?.check_out &&
+      reservation.check_out < new Intl.DateTimeFormat('en-CA', {
+        timeZone: reservation.property_timezone || 'UTC',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date())
+    );
+    if (recoveryExpired || pastConfirmation) {
+      await finalizeLog(pending.log_id, 'failed',
+        recoveryExpired ? 'contact_recovery_expired' : 'contact_recovery_past_checkout');
+      await markPending(pending.id, 'done');
+      return;
+    }
     if (reservation?.guest_identity_unresolved) {
       const {error: holdError} = await db.from('automation_pending_executions').update({
         status: 'pending', processing_started_at: null, next_attempt_at: null,

@@ -175,7 +175,7 @@ export default function AutomationLogsPage({
               className="border-input bg-background h-9 min-w-40 rounded-md border px-3 text-sm"
             >
               <option value="all">{t('filters.all')}</option>
-              {(['completed', 'failed', 'processing', 'queued'] as const).map(
+              {(['completed', 'failed', 'processing', 'queued', 'blockedContact'] as const).map(
                 (status) => (
                   <option key={status} value={status}>
                     {t(`status.${status}`)}
@@ -357,6 +357,9 @@ export default function AutomationLogsPage({
                                 status="processing"
                               />
                             )}
+                            {status === 'blockedContact' && (
+                              <StepRow label={t('status.blockedContact')} status="queued" />
+                            )}
                             {status === 'queued' && (
                               <StepRow label={t('waiting')} status="queued" />
                             )}
@@ -406,6 +409,8 @@ export default function AutomationLogsPage({
 function executionStatus(log: RetryActivityLog) {
   return log.trigger_job_execution_state === 'processing'
     ? 'processing'
+    : log.status === 'partial' && log.contact_recovery_state === 'waiting'
+      ? 'blockedContact'
     : log.status === 'partial' && log.has_active_continuation === true
       ? 'queued'
       : log.status === 'success'
@@ -417,7 +422,7 @@ function StatusBadge({
   status,
   t,
 }: {
-  status: 'completed' | 'failed' | 'processing' | 'queued';
+  status: 'completed' | 'failed' | 'processing' | 'queued' | 'blockedContact';
   t: ReturnType<typeof useTranslations>;
 }) {
   return (

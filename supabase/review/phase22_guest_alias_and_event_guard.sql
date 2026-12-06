@@ -27,11 +27,11 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
 AS $function$
 DECLARE v_ids text[]; v_contact uuid; v_count integer;
 BEGIN
- IF p_canonical_guest_id IS NULL OR p_canonical_guest_id !~ '^[0-9a-fA-F-]{36}$'
+ IF p_canonical_guest_id IS NULL OR p_canonical_guest_id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
  OR p_retired_guest_ids IS NULL OR cardinality(p_retired_guest_ids) NOT BETWEEN 1 AND 1000
  OR array_position(p_retired_guest_ids,NULL) IS NOT NULL
  OR p_canonical_guest_id=ANY(p_retired_guest_ids)
- OR EXISTS(SELECT 1 FROM unnest(p_retired_guest_ids) a(id) WHERE id !~ '^[0-9a-fA-F-]{36}$')
+ OR EXISTS(SELECT 1 FROM unnest(p_retired_guest_ids) a(id) WHERE id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
  OR (SELECT count(DISTINCT id) FROM unnest(p_retired_guest_ids) a(id))<>cardinality(p_retired_guest_ids)
  THEN RAISE EXCEPTION 'Invalid verified guest aliases'; END IF;
 
@@ -86,12 +86,11 @@ CREATE OR REPLACE FUNCTION public.crm_guard_retired_guest_links()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
 AS $function$
 BEGIN
- IF TG_OP='UPDATE' THEN
-   IF NEW.external_guest_id IS NOT DISTINCT FROM OLD.external_guest_id
-      AND NEW.pms_integration_id IS NOT DISTINCT FROM OLD.pms_integration_id THEN
-      RETURN NEW;
-   END IF;
- END IF;
+ -- Synchronize with registry updates. An explicit replay of the same
+ -- retired external_guest_id is still a forbidden write.
+ IF NEW.external_guest_id IS NULL THEN RETURN NEW; END IF;
+ PERFORM 1 FROM public.pms_integrations i
+   WHERE i.id=NEW.pms_integration_id AND i.account_id=NEW.account_id FOR UPDATE;
  IF EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases a
    WHERE a.pms_integration_id=NEW.pms_integration_id AND a.account_id=NEW.account_id
      AND a.retired_guest_id=NEW.external_guest_id)
@@ -172,7 +171,7 @@ BEGIN
   THEN RETURN CASE WHEN v_identity.phone_conflict_contact_id IS NULL THEN 'updated' ELSE 'phone_conflict' END; END IF;
   -- Legacy reconciliation used a synthetic local timestamp. Do not treat it
   -- as a source version. All new shared PMS snapshots use provider versions.
-  IF p_source_version AND v_identity.last_guest_source_at > p_event_at THEN
+  IF p_source_version AND v_identity.last_guest_source_at >= p_event_at THEN
     RETURN CASE WHEN v_identity.phone_conflict_contact_id IS NULL THEN 'updated' ELSE 'phone_conflict' END;
   END IF;
   IF NOT p_source_version AND (v_identity.last_guest_source_at IS NOT NULL OR v_identity.last_guest_event_at > p_event_at) THEN

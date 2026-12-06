@@ -611,3 +611,31 @@ describe('canonical source-version and reservation alias guards', () => {
     expect(isStaleReservationSnapshot(reservation, { ...saved, canonicalReservationId: 'parent' })).toBe(true);
   });
 });
+
+
+describe('atomic canonical production store', () => {
+  it('uses one RPC for a canonical projection and never resolves contacts separately', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: {
+      id: 'parent', contactId: 'existing-contact', contactCreated: false,
+      externalGuestMapped: true, skippedStale: false
+    }, error: null });
+    const db = new SupabasePmsReservationSyncStore({ rpc } as unknown as SupabaseClient);
+    const result = await syncPmsReservation({ accountId: 'account-a', integration, property,
+      reservation: { ...reservation, sourceType: 'pms_reservations', sourceVersion: '9007199254740994',
+        canonicalAliases: ['child'], guestResolution: 'resolved', retiredGuestIds: ['retired-guest'] }
+    }, db);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledWith('crm_sync_canonical_projection_v3', expect.objectContaining({
+      p_source_version: '9007199254740994', p_retired_guest_ids: ['retired-guest'],
+      p_phone: '+14155550123'
+    }));
+    expect(result.contactId).toBe('existing-contact');
+  });
+  it('does not infer a country from a legacy national-format number', async () => {
+    const db = store();
+    await syncPmsReservation({ accountId: 'account-a', integration, property,
+      reservation: { ...reservation, guest: { ...reservation.guest, phone: '2025550123', email: null } }
+    }, db);
+    expect(db.contacts[0].phone).toBe('');
+  });
+});

@@ -260,6 +260,16 @@ export async function reconcilePmsProperty(
         updatedSince: checkpoint.updatedSince,
       });
 
+      // Reject malformed/repeated cursors before any contact, reservation,
+      // or automation side effects from this page.
+      if (
+        (page.hasMore &&
+          (!page.nextCursor || seenCursors.has(page.nextCursor))) ||
+        (!page.hasMore && page.nextCursor !== null)
+      ) {
+        throw new Error('PMS pagination did not advance safely.');
+      }
+
       if (page.syncWatermark) {
         // Rounding down is conservative; JS must not
         // round a PG microsecond up.
@@ -299,13 +309,6 @@ export async function reconcilePmsProperty(
         }
 
         reservationsProcessed++;
-      }
-
-      if (
-        page.hasMore &&
-        (!page.nextCursor || seenCursors.has(page.nextCursor))
-      ) {
-        throw new Error('PMS pagination did not advance safely.');
       }
 
       if (page.hasMore && page.nextCursor) {

@@ -24,7 +24,11 @@ import {
 export const PMS_RECONCILIATION_BATCH_SIZE = 1;
 export const PMS_RECONCILIATION_PAGE_SIZE = 10;
 
-const SLICE_BUDGET_MS = 20_000;
+// The reconciliation route declares maxDuration=60 seconds. Reserve time
+// for checkpoint/lease persistence after a bounded upstream read.
+export const PMS_RECONCILIATION_READ_TIMEOUT_MS = 25_000;
+export const PMS_RECONCILIATION_SLICE_BUDGET_MS = 45_000;
+const CHECKPOINT_RESERVE_MS = 5_000;
 const GUEST_SLICE_SIZE = 5;
 
 export interface ReconciliationCheckpoint {
@@ -224,7 +228,7 @@ export async function reconcilePmsProperty(
         reservationsProcessed: 0,
       };
 
-  const deadline = Date.now() + (dependencies.sliceBudgetMs ?? SLICE_BUDGET_MS);
+  const deadline = Date.now() + (dependencies.sliceBudgetMs ?? PMS_RECONCILIATION_SLICE_BUDGET_MS);
 
   const yieldSlice = async (): Promise<PmsPropertyReconciliationResult> => {
     await store.saveCheckpoint(claim, checkpoint, true);
@@ -238,15 +242,23 @@ export async function reconcilePmsProperty(
   };
 
   try {
-    const provider = (dependencies.createProvider ?? createPmsProvider)(
-      claim.integration.provider
-    );
+    const provider = dependencies.createProvider
+      ? dependencies.createProvider(claim.integration.provider)
+      : createPmsProvider(claim.integration.provider, {
+          timeoutMs: PMS_RECONCILIATION_READ_TIMEOUT_MS,
+        });
 
     const seenCursors = new Set(checkpoint.seenCursors);
 
     let pages = 0;
 
+    const shouldYieldBeforeRead = () =>
+      (pages > 0 || guestsChecked > 0) &&
+      deadline - Date.now() <
+        PMS_RECONCILIATION_READ_TIMEOUT_MS + CHECKPOINT_RESERVE_MS;
+
     while (!checkpoint.reservationsDone) {
+      if (shouldYieldBeforeRead()) return await yieldSlice();
       const page = await provider.listReservations({
         integration: claim.integration,
         externalPropertyId: claim.externalPropertyId,
@@ -336,7 +348,7 @@ export async function reconcilePmsProperty(
     }
 
     if (provider.listGuests) {
-      if (Date.now() >= deadline && reservationsProcessed > 0)
+      if (shouldYieldBeforeRead() || (Date.now() >= deadline && reservationsProcessed > 0))
         return await yieldSlice();
       const delta = (checkpoint.guestDelta ??= {
         cursor: null,
@@ -423,6 +435,7 @@ export async function reconcilePmsProperty(
       const reconcileAt = checkpoint.startedAt;
 
       while (checkpoint.guestOffset < guestIds.length) {
+        if (shouldYieldBeforeRead()) return await yieldSlice();
         const externalGuestId = guestIds[checkpoint.guestOffset];
 
         const outcome = await (dependencies.syncGuest ?? syncPmsGuestContact)(

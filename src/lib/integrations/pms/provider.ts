@@ -111,7 +111,25 @@ export interface PmsGuestProfile {
   clearedFields: Array<'name' | 'email' | 'phone'>;
 }
 
+export interface PmsGuestDelta extends PmsGuestProfile {
+  updatedAt: string;
+}
+
+export interface PmsGuestPage {
+  items: PmsGuestDelta[];
+  syncWatermark: string;
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 export interface PmsProvider {
+  listGuests?(input: {
+    integration: PmsIntegrationContext;
+    externalPropertyId: string;
+    updatedSince: string | null;
+    cursor: string | null;
+    limit: number;
+  }): Promise<PmsGuestPage>;
   getGuest?(input: {
     integration: PmsIntegrationContext;
     externalPropertyId: string;

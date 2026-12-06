@@ -496,10 +496,11 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
     externalGuestId: string;
   }) {
     const retired = await this.admin
-      .from('pms_guest_identity_aliases')
-      .select('retired_guest_id')
+      .from('pms_contact_external_identities')
+      .select('external_guest_id')
       .eq('pms_integration_id', input.integrationId)
-      .eq('retired_guest_id', input.externalGuestId)
+      .eq('external_guest_id', input.externalGuestId)
+      .not('canonical_external_guest_id', 'is', null)
       .maybeSingle();
     if (retired.error) throw new PmsReservationSyncError('Guest alias lookup failed.');
     if (retired.data) throw new PmsReservationSyncError('Retired guest snapshot must be refreshed.');

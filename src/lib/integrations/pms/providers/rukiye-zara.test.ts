@@ -326,6 +326,15 @@ describe('canonical parent contract', () => {
     });
     expect(mapped.guestResolution).toBe('resolved');
   });
+  it('accepts only source-verified retired guest IDs for resolved canonical guests', () => {
+    const active = '00000000-0000-4000-8000-000000000004';
+    const retired = '00000000-0000-4000-8000-000000000005';
+    const snapshot = { ...parent, guest_resolution: 'resolved', guest: { external_guest_id: active } };
+    expect(canonicalReservationFrom({ kind: 'pms', reservation: { ...snapshot, retired_guest_ids: [retired] } }).retiredGuestIds).toEqual([retired]);
+    for (const ids of [[active], [retired, retired], ['not-a-uuid']])
+      expect(() => canonicalReservationFrom({ kind: 'pms', reservation: { ...snapshot, retired_guest_ids: ids } })).toThrow(PmsProviderError);
+    expect(() => canonicalReservationFrom({ kind: 'pms', reservation: { ...parent, retired_guest_ids: [retired] } })).toThrow(PmsProviderError);
+  });
   it('rejects duplicate aliases and malformed parent identities', () => {
     expect(() =>
       canonicalReservationFrom({

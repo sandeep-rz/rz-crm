@@ -436,6 +436,27 @@ describe('syncPmsReservation contact and projection pipeline', () => {
       db
     );
     expect(result.skippedStale).toBe(true);
+    expect(result.contactCreated).toBe(false);
+    expect(result.externalGuestMapped).toBe(false);
+    expect(db.contacts).toHaveLength(0);
+    expect(db.mappings.size).toBe(0);
+  });
+
+  it('does not enrich a mapped contact from a stale legacy snapshot', async () => {
+    const db = store({
+      reservations: new Map([
+        ['integration-a:reservation-a', { id: 'saved', externalUpdatedAt: '2026-09-03T00:00:00Z' }],
+      ]),
+    });
+    const findMapping = vi.spyOn(db, 'findGuestMapping');
+    const enrich = vi.spyOn(db, 'enrichContact');
+    const result = await syncPmsReservation(
+      { accountId: 'account-a', integration, property, reservation },
+      db
+    );
+    expect(result.skippedStale).toBe(true);
+    expect(findMapping).not.toHaveBeenCalled();
+    expect(enrich).not.toHaveBeenCalled();
   });
 });
 

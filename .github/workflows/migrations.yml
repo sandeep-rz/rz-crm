@@ -70,13 +70,9 @@ jobs:
       - name: Verify the resulting schema
         run: supabase db query --local --file supabase/ci/verify-schema.sql
 
-      # Review scripts are intentionally not auto-deployed migrations. Validate
-      # them against the clean isolated schema before any operator rollout.
-      - name: Apply phase 22 review SQL locally
-        run: |
-          supabase db query --local --file supabase/review/phase22_guest_alias_and_event_guard.sql
-          supabase db query --local --file supabase/review/phase22_atomic_canonical_projection.sql
-          supabase db query --local --file supabase/review/phase22_contact_retirement_and_dispatch_guard.sql
-
+      # Migration 99 is now included in the normal db reset above.
+      # Use psql for the multi-statement rollback-only test, not db query's
+      # prepared-statement runner. This container is the local CI database.
       - name: Run phase 22 synthetic database regression
-        run: supabase db query --local --file supabase/tests/phase22_identity_regression.sql
+        run: |
+          docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/phase22_identity_regression.sql

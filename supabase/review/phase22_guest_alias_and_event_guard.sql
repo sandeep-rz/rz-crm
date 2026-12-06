@@ -3,21 +3,14 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
-CREATE TABLE public.pms_guest_identity_aliases (
-  account_id uuid NOT NULL,
-  pms_integration_id uuid NOT NULL,
-  retired_guest_id text NOT NULL,
-  canonical_guest_id text NOT NULL,
-  verified_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (pms_integration_id,retired_guest_id),
-  FOREIGN KEY (pms_integration_id,account_id)
-    REFERENCES public.pms_integrations(id,account_id) ON DELETE CASCADE,
-  CHECK (retired_guest_id<>canonical_guest_id),
-  CHECK (length(btrim(retired_guest_id))>0 AND length(btrim(canonical_guest_id))>0)
-);
-ALTER TABLE public.pms_guest_identity_aliases ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.pms_guest_identity_aliases FROM PUBLIC,anon,authenticated;
-GRANT SELECT,INSERT,UPDATE ON public.pms_guest_identity_aliases TO service_role;
+-- PMS remains authoritative. Store only verified retired IDs on the existing
+-- contact mapping; no separate identity registry or guest directory in CRM.
+ALTER TABLE public.pms_contact_external_identities
+ ADD COLUMN canonical_external_guest_id text,
+ ADD CONSTRAINT pms_identity_canonical_not_self CHECK (
+   canonical_external_guest_id IS NULL OR
+   (length(btrim(canonical_external_guest_id))>0 AND canonical_external_guest_id<>external_guest_id)
+ );
 
 CREATE OR REPLACE FUNCTION public.crm_register_pms_guest_aliases(
   p_account_id uuid,p_integration_id uuid,p_property_id uuid,
@@ -41,12 +34,12 @@ BEGIN
    WHERE p.id=p_property_id AND p.account_id=p_account_id
    AND p.pms_integration_id=p_integration_id AND p.status='active')
  THEN RAISE EXCEPTION 'Guest alias scope mismatch'; END IF;
- IF EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases a
-   WHERE a.pms_integration_id=p_integration_id AND a.retired_guest_id=p_canonical_guest_id)
+ IF EXISTS(SELECT 1 FROM public.pms_contact_external_identities a
+   WHERE a.pms_integration_id=p_integration_id AND a.external_guest_id=p_canonical_guest_id AND a.canonical_external_guest_id IS NOT NULL)
  THEN RAISE EXCEPTION 'Canonical guest is already retired'; END IF;
- IF EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases a
-   WHERE a.pms_integration_id=p_integration_id AND a.retired_guest_id=ANY(p_retired_guest_ids)
-   AND a.canonical_guest_id<>p_canonical_guest_id AND NOT a.canonical_guest_id=ANY(p_retired_guest_ids))
+ IF EXISTS(SELECT 1 FROM public.pms_contact_external_identities a
+   WHERE a.pms_integration_id=p_integration_id AND a.external_guest_id=ANY(p_retired_guest_ids)
+   AND a.canonical_external_guest_id<>p_canonical_guest_id AND NOT a.canonical_external_guest_id=ANY(p_retired_guest_ids))
  THEN RAISE EXCEPTION 'Guest alias conflicts with previously verified canonical identity'; END IF;
 
  v_ids:=array_append(p_retired_guest_ids,p_canonical_guest_id);
@@ -71,11 +64,21 @@ BEGIN
    THEN RAISE EXCEPTION 'Canonical mapping changed'; END IF;
  END IF;
 
- INSERT INTO public.pms_guest_identity_aliases(account_id,pms_integration_id,retired_guest_id,canonical_guest_id)
- SELECT p_account_id,p_integration_id,id,p_canonical_guest_id FROM unnest(p_retired_guest_ids) a(id)
- ON CONFLICT(pms_integration_id,retired_guest_id) DO UPDATE
- SET canonical_guest_id=excluded.canonical_guest_id,verified_at=now()
- WHERE public.pms_guest_identity_aliases.canonical_guest_id IS DISTINCT FROM excluded.canonical_guest_id;
+ -- If neither ID has a contact yet, there is nothing to map. The atomic
+ -- projection calls this again after creating/selecting the canonical contact.
+ IF v_contact IS NULL THEN RETURN; END IF;
+ INSERT INTO public.pms_contact_external_identities(account_id,pms_integration_id,contact_id,external_guest_id,canonical_external_guest_id)
+ SELECT p_account_id,p_integration_id,v_contact,id,p_canonical_guest_id FROM unnest(p_retired_guest_ids) a(id)
+ ON CONFLICT(pms_integration_id,external_guest_id) DO UPDATE
+ SET canonical_external_guest_id=excluded.canonical_external_guest_id
+ WHERE public.pms_contact_external_identities.account_id=excluded.account_id
+   AND public.pms_contact_external_identities.contact_id=excluded.contact_id
+   AND public.pms_contact_external_identities.canonical_external_guest_id IS DISTINCT FROM excluded.canonical_external_guest_id;
+ IF (SELECT count(*) FROM public.pms_contact_external_identities i
+     WHERE i.account_id=p_account_id AND i.pms_integration_id=p_integration_id
+       AND i.external_guest_id=ANY(p_retired_guest_ids) AND i.contact_id=v_contact
+       AND i.canonical_external_guest_id=p_canonical_guest_id)<>cardinality(p_retired_guest_ids)
+ THEN RAISE EXCEPTION 'Retired guest mapping changed'; END IF;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.crm_register_pms_guest_aliases(uuid,uuid,uuid,text,text[]) FROM PUBLIC,anon,authenticated;
@@ -91,18 +94,32 @@ BEGIN
  IF NEW.external_guest_id IS NULL THEN RETURN NEW; END IF;
  PERFORM 1 FROM public.pms_integrations i
    WHERE i.id=NEW.pms_integration_id AND i.account_id=NEW.account_id FOR UPDATE;
- IF EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases a
+ IF EXISTS(SELECT 1 FROM public.pms_contact_external_identities a
    WHERE a.pms_integration_id=NEW.pms_integration_id AND a.account_id=NEW.account_id
-     AND a.retired_guest_id=NEW.external_guest_id)
+     AND a.external_guest_id=NEW.external_guest_id AND a.canonical_external_guest_id IS NOT NULL)
  THEN RAISE EXCEPTION 'Cannot create a new link to a retired PMS guest'; END IF;
  RETURN NEW;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.crm_guard_retired_guest_links() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_guard_retired_guest_links() TO service_role;
-CREATE TRIGGER crm_guard_retired_guest_identity
- BEFORE INSERT OR UPDATE OF external_guest_id,pms_integration_id ON public.pms_contact_external_identities
- FOR EACH ROW EXECUTE FUNCTION public.crm_guard_retired_guest_links();
+CREATE OR REPLACE FUNCTION public.crm_guard_retired_identity_mapping()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
+AS $function$
+BEGIN
+ IF TG_OP='UPDATE' AND OLD.canonical_external_guest_id IS NOT NULL THEN
+   IF NEW.canonical_external_guest_id IS NULL OR NEW.external_guest_id IS DISTINCT FROM OLD.external_guest_id
+      OR NEW.pms_integration_id IS DISTINCT FROM OLD.pms_integration_id
+      OR NEW.account_id IS DISTINCT FROM OLD.account_id OR NEW.contact_id IS DISTINCT FROM OLD.contact_id
+   THEN RAISE EXCEPTION 'Retired guest mapping cannot be reactivated or reassigned'; END IF;
+ END IF;
+ RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.crm_guard_retired_identity_mapping() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_guard_retired_identity_mapping() TO service_role;
+CREATE TRIGGER crm_guard_retired_identity_mapping BEFORE UPDATE ON public.pms_contact_external_identities
+ FOR EACH ROW EXECUTE FUNCTION public.crm_guard_retired_identity_mapping();
 CREATE TRIGGER crm_guard_retired_guest_reservation
  BEFORE INSERT OR UPDATE OF external_guest_id,pms_integration_id ON public.pms_reservations
  FOR EACH ROW EXECUTE FUNCTION public.crm_guard_retired_guest_links();
@@ -155,9 +172,9 @@ BEGIN
   -- affecting this CRM contact. Re-read versions after acquiring the contact lock.
   PERFORM 1 FROM public.contacts c WHERE c.id=v_identity.contact_id AND c.account_id=p_account_id FOR UPDATE;
   IF NOT FOUND THEN RETURN 'unmapped'; END IF;
-  IF EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases a
+  IF EXISTS(SELECT 1 FROM public.pms_contact_external_identities a
     WHERE a.account_id=p_account_id AND a.pms_integration_id=p_integration_id
-    AND a.retired_guest_id=p_external_guest_id) THEN RETURN 'unmapped'; END IF;
+    AND a.external_guest_id=p_external_guest_id AND a.canonical_external_guest_id IS NOT NULL) THEN RETURN 'unmapped'; END IF;
 
   -- Source timestamps from this integration are comparable. Legacy local/event
   -- clocks must not override a versioned canonical guest snapshot.
@@ -166,8 +183,8 @@ BEGIN
       AND i.contact_id=v_identity.contact_id AND i.id<>v_identity.id
       AND i.last_guest_source_at IS NOT NULL
       AND (NOT p_source_version OR i.last_guest_source_at >= p_event_at)
-      AND NOT EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases a
-        WHERE a.pms_integration_id=i.pms_integration_id AND a.retired_guest_id=i.external_guest_id))
+      AND NOT EXISTS(SELECT 1 FROM public.pms_contact_external_identities a
+        WHERE a.pms_integration_id=i.pms_integration_id AND a.external_guest_id=i.external_guest_id AND a.canonical_external_guest_id IS NOT NULL))
   THEN RETURN CASE WHEN v_identity.phone_conflict_contact_id IS NULL THEN 'updated' ELSE 'phone_conflict' END; END IF;
   -- Legacy reconciliation used a synthetic local timestamp. Do not treat it
   -- as a source version. All new shared PMS snapshots use provider versions.

@@ -11,6 +11,7 @@ export interface GuestSyncContext {
   externalPropertyId: string;
   externalGuestId: string;
   occurredAt: string;
+  sourceVersion?: boolean;
 }
 
 export interface LinkedGuestReservation {
@@ -73,6 +74,8 @@ export async function syncPmsGuestContact(
   const sharedPms =
     linked.sourceType === 'pms_reservations' ||
     linked.sourceType === 'pms_bookings';
+  let occurredAt = input.occurredAt;
+  let sourceVersion = false;
   let name: string | null;
   let email: string | null;
   let rawPhone: string | null;
@@ -88,6 +91,10 @@ export async function syncPmsGuestContact(
       guest.externalId !== input.externalGuestId
     ) {
       throw new PmsGuestSyncError('Guest/property mismatch.', 'guest_mismatch');
+    }
+    if (guest.updatedAt && Number.isFinite(Date.parse(guest.updatedAt))) {
+      occurredAt = guest.updatedAt;
+      sourceVersion = true;
     }
     name = guest.clearedFields.includes('name') ? null : guest.fullName;
     email = guest.clearedFields.includes('email') ? null : guest.email;
@@ -119,6 +126,8 @@ export async function syncPmsGuestContact(
   const phone = explicitlyCleared ? '' : normalized ? '+' + normalized : null;
   const updated = await store.updateMappedContact({
     ...input,
+    occurredAt,
+    ...(sourceVersion ? { sourceVersion: true } : {}),
     name,
     email,
     phone,
@@ -141,7 +150,7 @@ export async function applyPmsGuestDelta(
   if (!linked || !['pms_reservations', 'pms_bookings'].includes(linked.sourceType)) return 'unmapped';
   const normalized = parseInternationalPhone(guest.phone);
   const updated = await store.updateMappedContact({
-    ...input, occurredAt: guest.updatedAt,
+    ...input, occurredAt: guest.updatedAt, sourceVersion: true,
     name: guest.clearedFields.includes('name') ? null : guest.fullName,
     email: guest.clearedFields.includes('email') ? null : guest.email,
     phone: guest.clearedFields.includes('phone') ? '' : normalized ? '+' + normalized : null,
@@ -196,6 +205,7 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
         p_name: input.name,
         p_email: input.email,
         p_phone: input.phone,
+        p_source_version: input.sourceVersion === true,
       }
     );
     if (!error && data === 'phone_conflict')

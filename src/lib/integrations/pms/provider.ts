@@ -108,6 +108,7 @@ export interface PmsGuestProfile {
   fullName: string | null;
   email: string | null;
   phone: string | null;
+  updatedAt?: string;
   clearedFields: Array<'name' | 'email' | 'phone'>;
 }
 

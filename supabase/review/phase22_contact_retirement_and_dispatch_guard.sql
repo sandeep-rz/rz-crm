@@ -1,78 +1,6 @@
--- REVIEW ONLY: after alias registry and atomic projection scripts.
--- Explicit operator review only. Do not delete contacts, logs or automation history.
+-- REVIEW ONLY: retain existing contact rows; no contact-retirement schema.
+-- Block automation dispatch against verified retired external guest mappings.
 BEGIN;
-CREATE TABLE public.pms_retired_contacts (
- account_id uuid NOT NULL,
- retired_contact_id uuid PRIMARY KEY,
- canonical_contact_id uuid NOT NULL,
- reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 1000),
- retired_at timestamptz NOT NULL DEFAULT now(),
- FOREIGN KEY(retired_contact_id,account_id) REFERENCES public.contacts(id,account_id),
- FOREIGN KEY(canonical_contact_id,account_id) REFERENCES public.contacts(id,account_id),
- CHECK(retired_contact_id<>canonical_contact_id)
-);
-ALTER TABLE public.pms_retired_contacts ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.pms_retired_contacts FROM PUBLIC,anon,authenticated;
-GRANT SELECT,INSERT ON public.pms_retired_contacts TO service_role;
-
-CREATE OR REPLACE FUNCTION public.crm_retire_reviewed_contact(
- p_account_id uuid,p_source_id uuid,p_target_id uuid,p_source_updated_at timestamptz,
- p_target_updated_at timestamptz,p_reason text
-) RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
-AS $function$
-DECLARE s public.contacts%ROWTYPE; t public.contacts%ROWTYPE; dep text; n bigint;
-BEGIN
- IF p_source_id=p_target_id OR p_source_id IS NULL OR p_target_id IS NULL
- OR p_source_updated_at IS NULL OR p_target_updated_at IS NULL
- OR length(btrim(coalesce(p_reason,''))) NOT BETWEEN 1 AND 1000
- THEN RAISE EXCEPTION 'Invalid reviewed retirement'; END IF;
- PERFORM id FROM public.contacts WHERE account_id=p_account_id AND id IN(p_source_id,p_target_id) ORDER BY id FOR UPDATE;
- SELECT * INTO STRICT s FROM public.contacts WHERE id=p_source_id AND account_id=p_account_id;
- SELECT * INTO STRICT t FROM public.contacts WHERE id=p_target_id AND account_id=p_account_id;
- IF s.updated_at IS DISTINCT FROM p_source_updated_at OR t.updated_at IS DISTINCT FROM p_target_updated_at
- OR nullif(btrim(s.phone),'') IS NOT NULL OR nullif(btrim(s.phone_normalized),'') IS NOT NULL
- OR nullif(btrim(s.email),'') IS NOT NULL OR s.company IS NOT NULL OR s.avatar_url IS NOT NULL
- OR s.wa_user_id IS NOT NULL OR s.wa_parent_user_id IS NOT NULL OR s.wa_username IS NOT NULL
- OR s.smb_app_contacts<>'{}'::jsonb OR s.creation_delivery_id IS NOT NULL
- OR nullif(btrim(s.name),'') IS NULL OR lower(btrim(s.name)) IS DISTINCT FROM lower(btrim(t.name))
- OR nullif(btrim(t.phone_normalized),'') IS NULL
- OR EXISTS(SELECT 1 FROM public.pms_retired_contacts WHERE retired_contact_id IN(p_source_id,p_target_id)
- OR canonical_contact_id=p_source_id)
- THEN RAISE EXCEPTION 'Contact changed or contains non-retirable data'; END IF;
- -- A prior automation log is allowed and remains linked to the source.
- FOREACH dep IN ARRAY ARRAY['pms_contact_external_identities','pms_reservations','automation_pending_executions',
-  'broadcast_recipients','contact_custom_values','contact_notes','contact_tags','conversation_deletions',
-  'conversations','deals','flow_runs','notifications']
- LOOP
-  EXECUTE format('SELECT count(*) FROM public.%I WHERE contact_id=$1',dep) INTO n USING p_source_id;
-  IF n<>0 THEN RAISE EXCEPTION 'Contact still has dependent records: %',dep; END IF;
- END LOOP;
- INSERT INTO public.pms_retired_contacts(account_id,retired_contact_id,canonical_contact_id,reason)
- VALUES(p_account_id,p_source_id,p_target_id,p_reason);
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.crm_retire_reviewed_contact(uuid,uuid,uuid,timestamptz,timestamptz,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.crm_retire_reviewed_contact(uuid,uuid,uuid,timestamptz,timestamptz,text) TO service_role;
-
-CREATE OR REPLACE FUNCTION public.crm_guard_retired_contact_link()
-RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
-AS $function$
-BEGIN
- IF NEW.contact_id IS NULL THEN RETURN NEW; END IF;
- PERFORM 1 FROM public.contacts c WHERE c.id=NEW.contact_id AND c.account_id=NEW.account_id FOR SHARE;
- IF EXISTS(SELECT 1 FROM public.pms_retired_contacts c WHERE c.account_id=NEW.account_id
-    AND c.retired_contact_id=NEW.contact_id)
- THEN RAISE EXCEPTION 'Cannot associate a retired CRM contact'; END IF;
- RETURN NEW;
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.crm_guard_retired_contact_link() FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.crm_guard_retired_contact_link() TO service_role;
-CREATE TRIGGER crm_guard_retired_contact_identity BEFORE INSERT OR UPDATE OF contact_id
- ON public.pms_contact_external_identities FOR EACH ROW EXECUTE FUNCTION public.crm_guard_retired_contact_link();
-CREATE TRIGGER crm_guard_retired_contact_reservation BEFORE INSERT OR UPDATE OF contact_id
- ON public.pms_reservations FOR EACH ROW EXECUTE FUNCTION public.crm_guard_retired_contact_link();
-
 DO $guard$
 BEGIN
  IF md5(pg_get_functiondef('public.begin_pms_automation_execution(uuid,integer,uuid,timestamptz)'::regprocedure)) <> '923f9ca4b830d9412b1bbae163a36e03'
@@ -176,11 +104,9 @@ BEGIN
   IF job_reservation.canonical_reservation_id IS NOT NULL OR job_reservation.metadata->>'canonical_identity_pending'='true'
      OR (job_reservation.metadata->>'source_type'='pms_reservations'
          AND job_reservation.metadata->>'guest_resolution' IS DISTINCT FROM 'resolved')
-     OR EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases a
+     OR EXISTS(SELECT 1 FROM public.pms_contact_external_identities a
        WHERE a.account_id=job_reservation.account_id AND a.pms_integration_id=job_reservation.pms_integration_id
-       AND a.retired_guest_id=job_reservation.external_guest_id)
-     OR EXISTS(SELECT 1 FROM public.pms_retired_contacts c
-       WHERE c.account_id=job_reservation.account_id AND c.retired_contact_id=p_contact_id)
+       AND a.external_guest_id=job_reservation.external_guest_id AND a.canonical_external_guest_id IS NOT NULL)
      OR job_reservation.contact_id IS DISTINCT FROM p_contact_id
      OR NOT EXISTS(SELECT 1 FROM public.pms_integrations i WHERE i.id=job_reservation.pms_integration_id AND i.account_id=claimed_job.account_id AND i.status='connected')
      OR NOT EXISTS(SELECT 1 FROM public.pms_properties p WHERE p.id=job_reservation.pms_property_id AND p.account_id=claimed_job.account_id AND p.status='active')

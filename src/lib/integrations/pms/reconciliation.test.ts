@@ -135,7 +135,7 @@ class MemoryReconciliationStore implements PmsReconciliationStore {
       const due =
         row.status !== 'processing' &&
         (!row.nextAttemptAt || row.nextAttemptAt <= input.now) &&
-        (!row.lastReconciledAt || row.lastReconciledAt <= input.dueBefore);
+        (!!row.claim.checkpoint || !row.lastReconciledAt || row.lastReconciledAt <= input.dueBefore);
       if (!row.active || !row.connected || (!stale && !due)) continue;
       if (claimed.length >= input.limit) break;
       row.status = 'processing';
@@ -169,13 +169,15 @@ class MemoryReconciliationStore implements PmsReconciliationStore {
   async markCompleted(
     current: PmsReconciliationClaim,
     completedAt: string,
-    watermark?: string
+    watermark?: string,
+    guestWatermark?: string
   ) {
     const row = this.rowForLease(current);
     row.status = 'completed';
     row.startedAt = null;
     row.lastReconciledAt = watermark ?? completedAt;
     row.claim.checkpoint = null;
+    if (guestWatermark) row.claim.lastGuestReconciledAt = guestWatermark;
     row.nextAttemptAt = null;
     row.error = null;
   }
@@ -626,7 +628,7 @@ describe('periodic PMS reservation reconciliation', () => {
     expect(state.rows[0].error).toBe(
       'provider_upstream_temporary: PMS reservation listing failed.'
     );
-    expect(state.rows[0].nextAttemptAt).toBe('2026-09-28T18:00:00.000Z');
+    expect(state.rows[0].nextAttemptAt).toBe('2026-09-28T12:05:00.000Z');
   });
 
   it('does not advance the watermark when a later page fails', async () => {
@@ -901,5 +903,25 @@ describe('durable reconciliation slices', () => {
     );
     expect(listReservations).toHaveBeenCalledOnce();
     expect(syncGuest).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe('incremental guest recovery', () => {
+  it('resumes a guest page without replaying reservation pages and saves source watermark', async () => {
+    const state = new MemoryReconciliationStore({}, { ...claim, lastGuestReconciledAt: '2026-09-27T00:00:00Z' });
+    const canonical = provider([{ items: [], nextCursor: null, hasMore: false }]);
+    const watermark = '2026-09-28T11:59:00.123456Z';
+    const guest = { externalId: 'guest-1', externalPropertyId: claim.externalPropertyId, fullName: 'Guest', email: null, phone: null, clearedFields: [], updatedAt: watermark };
+    const listGuests = vi.fn<NonNullable<PmsProvider['listGuests']>>().mockResolvedValueOnce({ items: [guest], syncWatermark: watermark, hasMore: true, nextCursor: 'guest-next' }).mockResolvedValueOnce({ items: [], syncWatermark: watermark, hasMore: false, nextCursor: null });
+    canonical.listGuests = listGuests;
+    const applyGuestDelta = vi.fn(async () => 'updated' as const);
+    const deps = { ...workerDependencies(state, new MemoryReservationStore(), canonical), applyGuestDelta };
+    expect((await runPmsReservationReconciliationWorker(deps)).yielded).toBe(1);
+    expect(state.rows[0].claim.checkpoint?.guestDelta?.cursor).toBe('guest-next');
+    expect(state.rows[0].claim.lastGuestReconciledAt).toBe('2026-09-27T00:00:00Z');
+    expect((await runPmsReservationReconciliationWorker(deps)).completed).toBe(1);
+    expect(state.rows[0].claim.lastGuestReconciledAt).toBe(watermark);
+    expect(applyGuestDelta).toHaveBeenCalledTimes(1);
+    expect(listGuests.mock.calls[1][0].cursor).toBe('guest-next');
   });
 });

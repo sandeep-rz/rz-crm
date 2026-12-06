@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PmsReservation } from './provider';
 import {
   syncPmsReservation,
+  isStaleReservationSnapshot,
   SupabasePmsReservationSyncStore,
   type PmsContactRecord,
   type PmsReservationSyncStore,
@@ -590,5 +591,23 @@ describe('Supabase contact enrichment conflict recovery', () => {
       })
     ).rejects.toThrow('Contact enrichment failed.');
     expect(updates).toHaveLength(1);
+  });
+});
+
+
+describe('canonical source-version and reservation alias guards', () => {
+  const canonical = { ...reservation, sourceType: 'pms_reservations', sourceVersion: '9007199254740994' };
+  const saved = { id: 'parent', externalUpdatedAt: null, canonicalSourceVersion: '9007199254740993', contactId: 'current-contact' };
+  it('compares source versions exactly above the JS safe integer range', () => {
+    expect(isStaleReservationSnapshot(canonical, saved)).toBe(false);
+    expect(isStaleReservationSnapshot({ ...canonical, sourceVersion: '9007199254740993' }, saved)).toBe(true);
+    expect(isStaleReservationSnapshot({ ...canonical, sourceVersion: '9007199254740992' }, saved)).toBe(true);
+    expect(() => isStaleReservationSnapshot({ ...canonical, sourceVersion: '9223372036854775808' }, saved)).toThrow();
+  });
+  it('does not permit a legacy snapshot to downgrade a versioned parent', () => {
+    expect(isStaleReservationSnapshot({ ...reservation, updatedAt: '2027-01-01T00:00:00Z' }, saved)).toBe(true);
+  });
+  it('does not resolve or enrich contacts for an already promoted reservation alias', () => {
+    expect(isStaleReservationSnapshot(reservation, { ...saved, canonicalReservationId: 'parent' })).toBe(true);
   });
 });

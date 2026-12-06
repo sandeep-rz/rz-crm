@@ -133,7 +133,7 @@ CREATE FUNCTION public.resolve_pms_guest_phone_conflict(
   p_expected_contact_id uuid, p_target_contact_id uuid,
   p_expected_source_at timestamptz, p_verified_phone text
 ) RETURNS integer
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_identity public.pms_contact_external_identities%ROWTYPE;
   v_count integer;
@@ -148,7 +148,7 @@ BEGIN
     OR v_identity.contact_id IS DISTINCT FROM p_expected_contact_id
     OR v_identity.phone_conflict_contact_id IS DISTINCT FROM p_target_contact_id
     OR v_identity.last_guest_source_at IS DISTINCT FROM p_expected_source_at
-    OR p_verified_phone IS NULL OR p_verified_phone !~ '^\+[1-9][0-9]{7,14}
+    OR p_verified_phone IS NULL OR p_verified_phone !~ '^\+[1-9][0-9]{7,14}$'
 
     OR v_identity.phone_conflict_normalized IS DISTINCT FROM substring(p_verified_phone from 2)
   THEN RAISE EXCEPTION 'Guest conflict changed or not verified'; END IF;
@@ -196,7 +196,7 @@ BEGIN
       AND NOT (coalesce(a.context,'{}'::jsonb) ? '__retry_safety');
   RETURN v_count;
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.resolve_pms_guest_phone_conflict(uuid,uuid,text,uuid,uuid,timestamptz,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.resolve_pms_guest_phone_conflict(uuid,uuid,text,uuid,uuid,timestamptz,text) TO service_role;
 

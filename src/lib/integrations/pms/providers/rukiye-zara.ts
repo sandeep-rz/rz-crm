@@ -4,6 +4,7 @@ import {
   PmsProviderError,
   type PmsProperty,
   type PmsGuestProfile,
+  type PmsGuestPage,
   type PmsProvider,
   type PmsReservation,
   type PmsReservationPage,
@@ -217,6 +218,38 @@ export function canonicalReservationFrom(value: unknown): PmsReservation {
 export class RukiyeZaraPmsProvider implements PmsProvider {
   readonly provider = RUKIYE_ZARA_PROVIDER;
   constructor(private readonly client = new PmsHttpClient()) {}
+  async listGuests(input: Parameters<NonNullable<PmsProvider['listGuests']>>[0]): Promise<PmsGuestPage> {
+    const response = record(await this.client.get(
+      `/v1/integrations/rz-crm/properties/${encodeURIComponent(input.externalPropertyId)}/guests`,
+      { limit: input.limit, cursor: input.cursor ?? undefined, updated_since: input.updatedSince ?? undefined }
+    ));
+    const validTime = (v: unknown): v is string => typeof v === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v) && Number.isFinite(Date.parse(v));
+    const pagination = record(response.pagination);
+    if (response.contract_version !== 'v1' || !validTime(response.sync_watermark) ||
+        !Array.isArray(response.data) || response.data.length > input.limit ||
+        typeof pagination.has_more !== 'boolean' ||
+        (pagination.has_more ? typeof pagination.next_cursor !== 'string' || !pagination.next_cursor : pagination.next_cursor !== null))
+      throw new PmsProviderError('invalid_response', 'Invalid guest delta page.');
+    const items = response.data.map(value => {
+      const guest = record(value);
+      const id = identifier(guest.external_guest_id, 'guest id');
+      if (identifier(guest.property_id, 'property id') !== input.externalPropertyId ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
+          !validTime(guest.updated_at) || !Array.isArray(guest.cleared_fields) ||
+          !guest.cleared_fields.every(field => field === 'name' || field === 'email' || field === 'phone') ||
+          !['full_name','email','phone'].every(key => guest[key] === null || typeof guest[key] === 'string'))
+        throw new PmsProviderError('invalid_response', 'Invalid scoped guest delta.');
+      const clearedFields = guest.cleared_fields as PmsGuestProfile['clearedFields'];
+      return { externalId: id, externalPropertyId: input.externalPropertyId,
+        updatedAt: guest.updated_at, clearedFields,
+        fullName: clearedFields.includes('name') ? null : nullableString(guest.full_name),
+        email: clearedFields.includes('email') ? null : nullableString(guest.email),
+        phone: clearedFields.includes('phone') ? null : nullableString(guest.phone) };
+    });
+    return { items, syncWatermark: response.sync_watermark,
+      hasMore: pagination.has_more, nextCursor: nullableString(pagination.next_cursor) };
+  }
   async getGuest({
     externalPropertyId,
     externalGuestId,

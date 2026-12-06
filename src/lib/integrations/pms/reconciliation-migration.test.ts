@@ -43,3 +43,20 @@ describe('PMS reconciliation migration', () => {
     expect(migration).not.toMatch(/INSERT\s+INTO\s+public\.contacts/i);
   });
 });
+
+describe('incremental guest migration security invariants', () => {
+  const sql = readFileSync(join(process.cwd(), 'supabase/migrations/98_incremental_guest_recovery.sql'), 'utf8');
+  it('keeps old watermark/checkpoints and restricts internal writes', () => {
+    expect(sql).toContain('ADD COLUMN last_guest_reconciled_at');
+    expect(sql).toContain("current_user IN ('anon','authenticated')");
+    expect(sql).not.toMatch(/UPDATE public\.pms_properties/i);
+  });
+  it('persists a conflict instead of deleting contacts or replaying finished automations', () => {
+    expect(sql).toContain('phone_conflict_contact_id');
+    expect(sql).toContain('last_guest_source_at');
+    expect(sql).toContain("a.status='blocked_contact'");
+    expect(sql).toContain('a.contact_recovery_expires_at>clock_timestamp()');
+    expect(sql).not.toMatch(/DELETE FROM public\.contacts/i);
+    expect(sql).toContain('FROM PUBLIC,anon,authenticated');
+  });
+});

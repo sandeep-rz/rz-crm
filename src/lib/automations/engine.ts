@@ -44,7 +44,11 @@ import { validateInteractivePayload } from '@/lib/whatsapp/interactive';
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf';
 import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
 import { resolveConversationForContact } from '@/lib/whatsapp/resolve-conversation';
-import { loadReservationAutomationContext, reservationContextVars, type ReservationAutomationContext } from './pms-context';
+import {
+  loadReservationAutomationContext,
+  reservationContextVars,
+  type ReservationAutomationContext,
+} from './pms-context';
 import { matchesReservationTriggerConfig } from './pms-scheduler';
 import { validateTemplateActions } from './validate';
 import { AutomationTemplateSendError } from './template-send-error';
@@ -317,7 +321,8 @@ export async function resumePendingExecution(pending: {
     return;
   }
 
-  const { __retry_safety: segmentSafety, ...savedContext } = pending.context ?? {};
+  const { __retry_safety: segmentSafety, ...savedContext } =
+    pending.context ?? {};
   if (segmentSafety) {
     throw new AutomationTemplateSendError('unsafe_to_retry', false);
   }
@@ -325,7 +330,11 @@ export async function resumePendingExecution(pending: {
   let context = savedContext;
   let contactId = pending.contact_id;
   let pmsOrigin = false;
-  if (pending.blocked_step_id || log.trigger_job_id || savedContext.reservation) {
+  if (
+    pending.blocked_step_id ||
+    log.trigger_job_id ||
+    savedContext.reservation
+  ) {
     const jobId = log.trigger_job_id as string | null;
     if (!jobId) {
       throw new Error('Blocked PMS automation origin is missing.');
@@ -337,52 +346,95 @@ export async function resumePendingExecution(pending: {
       .eq('account_id', pending.account_id)
       .eq('automation_id', pending.automation_id)
       .maybeSingle();
-    if (jobError || !job || (pending.pms_reservation_id && job.pms_reservation_id !== pending.pms_reservation_id)) {
-      throw new Error('Blocked PMS automation origin does not match reservation.');
+    if (
+      jobError ||
+      !job ||
+      (pending.pms_reservation_id &&
+        job.pms_reservation_id !== pending.pms_reservation_id)
+    ) {
+      throw new Error(
+        'Blocked PMS automation origin does not match reservation.'
+      );
     }
     const reservation = await loadReservationAutomationContext(
-      job.pms_reservation_id, pending.account_id, db
+      job.pms_reservation_id,
+      pending.account_id,
+      db
     );
     // Contact recovery is bounded even if the row was already claimed or
     // canonical guest identity remains unresolved. Do not replay past confirmations.
-    const recoveryExpired = Boolean(pending.contact_recovery_expires_at &&
-      Date.parse(pending.contact_recovery_expires_at) <= Date.now());
+    const recoveryExpired = Boolean(
+      pending.contact_recovery_expires_at &&
+      Date.parse(pending.contact_recovery_expires_at) <= Date.now()
+    );
     const pastConfirmation = Boolean(
-      pending.blocked_step_id && job.trigger_type === 'reservation_confirmed' &&
+      pending.blocked_step_id &&
+      job.trigger_type === 'reservation_confirmed' &&
       reservation?.check_out &&
-      reservation.check_out < new Intl.DateTimeFormat('en-CA', {
-        timeZone: reservation.property_timezone || 'UTC',
-        year: 'numeric', month: '2-digit', day: '2-digit',
-      }).format(new Date())
+      reservation.check_out <
+        new Intl.DateTimeFormat('en-CA', {
+          timeZone: reservation.property_timezone || 'UTC',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(new Date())
     );
     if (recoveryExpired || pastConfirmation) {
-      await finalizeLog(pending.log_id, 'failed',
-        recoveryExpired ? 'contact_recovery_expired' : 'contact_recovery_past_checkout');
+      await finalizeLog(
+        pending.log_id,
+        'failed',
+        recoveryExpired
+          ? 'contact_recovery_expired'
+          : 'contact_recovery_past_checkout'
+      );
       await markPending(pending.id, 'done');
       return;
     }
     if (reservation?.guest_identity_unresolved) {
-      const {error: holdError} = await db.from('automation_pending_executions').update({
-        status: 'pending', processing_started_at: null, next_attempt_at: null,
-        run_at: new Date(Date.now()+15*60_000).toISOString(),
-        attempt_count: Math.max(0,(pending.attempt_count ?? 1)-1),
-        last_error: 'Canonical guest identity unresolved.',
-      }).eq('id',pending.id).eq('account_id',pending.account_id).eq('status','running')
-        .eq('attempt_count',pending.attempt_count ?? 1);
+      const { error: holdError } = await db
+        .from('automation_pending_executions')
+        .update({
+          status: 'pending',
+          processing_started_at: null,
+          next_attempt_at: null,
+          run_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+          attempt_count: Math.max(0, (pending.attempt_count ?? 1) - 1),
+          last_error: 'Canonical guest identity unresolved.',
+        })
+        .eq('id', pending.id)
+        .eq('account_id', pending.account_id)
+        .eq('status', 'running')
+        .eq('attempt_count', pending.attempt_count ?? 1);
       if (holdError) throw new Error('PMS continuation hold failed.');
       return 'blocked';
     }
-    const expired = Boolean(pending.contact_recovery_expires_at &&
-      Date.parse(pending.contact_recovery_expires_at) <= Date.now());
+    const expired = Boolean(
+      pending.contact_recovery_expires_at &&
+      Date.parse(pending.contact_recovery_expires_at) <= Date.now()
+    );
     const cancelled = reservation?.reservation_status === 'cancelled';
-    const lifecycleChanged=(job.trigger_type === 'reservation_cancelled' && !cancelled) ||
-      (job.trigger_type === 'reservation_confirmed' && reservation?.reservation_status !== 'confirmed');
-    if (expired || lifecycleChanged || !reservation || reservation.historical_alias || (cancelled && job.trigger_type !== 'reservation_cancelled') ||
-        !matchesReservationTriggerConfig(
-          (automation as Automation).trigger_config as PmsTriggerConfig, reservation
-        )) {
-      await finalizeLog(pending.log_id, 'failed',
-        expired ? 'contact_recovery_expired' : 'pms_continuation_no_longer_eligible');
+    const lifecycleChanged =
+      (job.trigger_type === 'reservation_cancelled' && !cancelled) ||
+      (job.trigger_type === 'reservation_confirmed' &&
+        reservation?.reservation_status !== 'confirmed');
+    if (
+      expired ||
+      lifecycleChanged ||
+      !reservation ||
+      reservation.historical_alias ||
+      (cancelled && job.trigger_type !== 'reservation_cancelled') ||
+      !matchesReservationTriggerConfig(
+        (automation as Automation).trigger_config as PmsTriggerConfig,
+        reservation
+      )
+    ) {
+      await finalizeLog(
+        pending.log_id,
+        'failed',
+        expired
+          ? 'contact_recovery_expired'
+          : 'pms_continuation_no_longer_eligible'
+      );
       await markPending(pending.id, 'done');
       return;
     }
@@ -400,7 +452,8 @@ export async function resumePendingExecution(pending: {
         .update({ contact_id: contactId })
         .eq('id', pending.log_id)
         .eq('account_id', pending.account_id);
-      if (updateError) throw new Error('PMS continuation contact refresh failed.');
+      if (updateError)
+        throw new Error('PMS continuation contact refresh failed.');
     }
   }
 
@@ -416,11 +469,13 @@ export async function resumePendingExecution(pending: {
       .eq('automation_id', pending.automation_id)
       .maybeSingle();
     if (parkedError) throw new Error('wait continuation cursor lookup failed');
-    if (!parked ||
+    if (
+      !parked ||
       (pending.blocked_step_id
         ? parked.step_type !== pending.blocked_step_type ||
           !isPmsContactDependentStep(parked.step_type)
-        : parked.step_type !== 'wait')) {
+        : parked.step_type !== 'wait')
+    ) {
       await finalizeLog(
         pending.log_id,
         'failed',
@@ -589,7 +644,8 @@ async function executeAutomation(
   try {
     await executeStepsFrom(executionArgs);
   } catch (error) {
-    if (!(error instanceof PmsContactBlocked) || !executionIdentity) throw error;
+    if (!(error instanceof PmsContactBlocked) || !executionIdentity)
+      throw error;
     await parkPmsContact(executionArgs, error);
     return {
       logId: log.id,
@@ -665,25 +721,48 @@ class PmsContactBlocked extends Error {
 
 function isPmsContactDependentStep(type: AutomationStep['step_type']): boolean {
   return [
-    'send_template', 'send_message', 'send_buttons', 'send_list',
-    'add_tag', 'remove_tag', 'assign_conversation',
-    'update_contact_field', 'create_deal',
+    'send_template',
+    'send_message',
+    'send_buttons',
+    'send_list',
+    'add_tag',
+    'remove_tag',
+    'assign_conversation',
+    'update_contact_field',
+    'create_deal',
   ].includes(type);
 }
 
-async function requirePmsContact(step: AutomationStep, args: ExecuteArgs): Promise<void> {
+async function requirePmsContact(
+  step: AutomationStep,
+  args: ExecuteArgs
+): Promise<void> {
   if (!args.pmsOrigin || !isPmsContactDependentStep(step.step_type)) return;
-  const reservationId=args.context.reservation?.reservation_id;
+  const reservationId = args.context.reservation?.reservation_id;
   if (!reservationId) throw new PmsContactBlocked(step);
-  const current=await loadReservationAutomationContext(reservationId,args.automation.account_id);
-  if (current && ((args.triggerEvent === 'reservation_confirmed' && current.reservation_status !== 'confirmed') ||
-      (args.triggerEvent !== 'reservation_cancelled' && current.reservation_status === 'cancelled') ||
-      (args.triggerEvent === 'reservation_cancelled' && current.reservation_status !== 'cancelled'))) {
+  const current = await loadReservationAutomationContext(
+    reservationId,
+    args.automation.account_id
+  );
+  if (
+    current &&
+    ((args.triggerEvent === 'reservation_confirmed' &&
+      current.reservation_status !== 'confirmed') ||
+      (args.triggerEvent !== 'reservation_cancelled' &&
+        current.reservation_status === 'cancelled') ||
+      (args.triggerEvent === 'reservation_cancelled' &&
+        current.reservation_status !== 'cancelled'))
+  ) {
     throw new Error('reservation_context_unavailable');
   }
-  if (!current || current.guest_identity_unresolved || current.historical_alias ||
-      current.contact_id !== args.contactId ||
-      current.reservation_updated_at !== args.context.reservation?.reservation_updated_at)
+  if (
+    !current ||
+    current.guest_identity_unresolved ||
+    current.historical_alias ||
+    current.contact_id !== args.contactId ||
+    current.reservation_updated_at !==
+      args.context.reservation?.reservation_updated_at
+  )
     throw new PmsContactBlocked(step);
   if (!args.contactId) throw new PmsContactBlocked(step);
   if (!isWhatsAppAction(step)) return;
@@ -694,30 +773,48 @@ async function requirePmsContact(step: AutomationStep, args: ExecuteArgs): Promi
     .eq('id', args.contactId)
     .maybeSingle();
   if (error) throw new Error('PMS automation recipient lookup failed.');
-  if (!data || !/^[1-9][0-9]{7,14}$/.test(data.phone_normalized ?? '') ||
-      !(await isCurrentPmsGuestRecipient(current, data.phone_normalized))) {
+  if (
+    !data ||
+    !/^[1-9][0-9]{7,14}$/.test(data.phone_normalized ?? '') ||
+    !(await isCurrentPmsGuestRecipient(current, data.phone_normalized))
+  ) {
     throw new PmsContactBlocked(step);
   }
 }
 
-async function parkPmsContact(args: ExecuteArgs, blocked: PmsContactBlocked): Promise<void> {
-  const configuredHours = Number(process.env.PMS_CONTACT_RECOVERY_EXPIRY_HOURS ?? '24');
-  const expiryHours = Number.isInteger(configuredHours) &&
-    configuredHours >= 1 && configuredHours <= 720 ? configuredHours : 24;
-  const { data, error } = await supabaseAdmin().rpc('park_pms_contact_continuation', {
-    p_account_id: args.automation.account_id,
-    p_automation_id: args.automation.id,
-    p_log_id: args.logId,
-    p_reservation_id: args.context.reservation?.reservation_id,
-    p_step_id: blocked.step.id,
-    p_context: args.context,
-    p_trigger_job_id: args.executionIdentity?.triggerJobId ?? null,
-    p_pending_id: args.retrySafetyContinuation?.id ?? null,
-    p_attempt: args.executionIdentity?.attemptCount ??
-      args.retrySafetyContinuation?.attemptCount ?? null,
-    p_expiry_hours: expiryHours,
-  });
-  if (error || data !== true) throw new Error('PMS contact recovery checkpoint failed.');
+async function parkPmsContact(
+  args: ExecuteArgs,
+  blocked: PmsContactBlocked
+): Promise<void> {
+  const configuredHours = Number(
+    process.env.PMS_CONTACT_RECOVERY_EXPIRY_HOURS ?? '24'
+  );
+  const expiryHours =
+    Number.isInteger(configuredHours) &&
+    configuredHours >= 1 &&
+    configuredHours <= 720
+      ? configuredHours
+      : 24;
+  const { data, error } = await supabaseAdmin().rpc(
+    'park_pms_contact_continuation',
+    {
+      p_account_id: args.automation.account_id,
+      p_automation_id: args.automation.id,
+      p_log_id: args.logId,
+      p_reservation_id: args.context.reservation?.reservation_id,
+      p_step_id: blocked.step.id,
+      p_context: args.context,
+      p_trigger_job_id: args.executionIdentity?.triggerJobId ?? null,
+      p_pending_id: args.retrySafetyContinuation?.id ?? null,
+      p_attempt:
+        args.executionIdentity?.attemptCount ??
+        args.retrySafetyContinuation?.attemptCount ??
+        null,
+      p_expiry_hours: expiryHours,
+    }
+  );
+  if (error || data !== true)
+    throw new Error('PMS contact recovery checkpoint failed.');
 }
 
 type ScopeOutcome = 'completed' | 'suspended' | 'failed';
@@ -856,7 +953,13 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
         // blocked step, so restarting there is safe.
         // The parking RPC owns the transition to partial/completed. Keep the
         // execution processing until its continuation is durably inserted.
-        await appendResults(args.logId, results, null, null, args.triggerJobExecution);
+        await appendResults(
+          args.logId,
+          results,
+          null,
+          null,
+          args.triggerJobExecution
+        );
         throw err;
       }
       const msg =

@@ -344,7 +344,6 @@ export function importedMetadata(
   };
 }
 
-
 function normalizeButtons(buttons: MessageTemplate['buttons']) {
   if (!buttons) return null;
 
@@ -354,7 +353,6 @@ function normalizeButtons(buttons: MessageTemplate['buttons']) {
     )
   );
 }
-
 
 export function reconcileTemplateSemantics(
   existing: MessageTemplate | null,

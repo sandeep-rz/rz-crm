@@ -31,7 +31,12 @@ vi.mock('@/lib/automations/admin-client', () => ({
         maybeSingle: () => q,
         then: (resolve: (value: unknown) => unknown) =>
           Promise.resolve({
-            data: table === 'automations' ? h.automation : table === 'automation_pending_executions' ? h.continuations : h.logs,
+            data:
+              table === 'automations'
+                ? h.automation
+                : table === 'automation_pending_executions'
+                  ? h.continuations
+                  : h.logs,
             error: h.dbError,
           }).then(resolve),
       };
@@ -238,11 +243,30 @@ it('exposes only a safe retry-block reason and hides accepted provider IDs', asy
 });
 
 it('reports active continuations only for account-scoped partial executions', async () => {
-  h.logs = [{ id: 'parked', status: 'partial' }, { id: 'orphan', status: 'partial' }];
+  h.logs = [
+    { id: 'parked', status: 'partial' },
+    { id: 'orphan', status: 'partial' },
+  ];
   h.continuations = [{ log_id: 'parked' }];
   const body = await (await GET(request, params)).json();
-  expect(body.logs.map((log: { has_active_continuation: boolean }) => log.has_active_continuation)).toEqual([true, false]);
-  expect(h.filters).toContainEqual(['automation_pending_executions', 'account_id', 'active-account']);
-  expect(h.filters).toContainEqual(['automation_pending_executions', 'automation_id', id]);
-  expect(h.filters).toContainEqual(['automation_pending_executions', 'status', ['pending', 'running', 'blocked_contact']]);
+  expect(
+    body.logs.map(
+      (log: { has_active_continuation: boolean }) => log.has_active_continuation
+    )
+  ).toEqual([true, false]);
+  expect(h.filters).toContainEqual([
+    'automation_pending_executions',
+    'account_id',
+    'active-account',
+  ]);
+  expect(h.filters).toContainEqual([
+    'automation_pending_executions',
+    'automation_id',
+    id,
+  ]);
+  expect(h.filters).toContainEqual([
+    'automation_pending_executions',
+    'status',
+    ['pending', 'running', 'blocked_contact'],
+  ]);
 });

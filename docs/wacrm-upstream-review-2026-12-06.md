@@ -15,10 +15,10 @@ There are **no new functional upstream changes to port since the November review
 
 ## New upstream commits
 
-| Commit | Change | Decision |
-| --- | --- | --- |
+| Commit                                                                                                      | Change                                                                                          | Decision                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`c450fe80`](https://github.com/ArnasDon/wacrm/commit/c450fe80da6c1f26c589823bf03febf8f81d0c7c), 4 December | README positioning, public documentation links and clarification about similarly named products | No application benefit to port. Optionally update documentation links separately; do not treat marketing wording as a feature or security fix. |
-| [`97f74e03`](https://github.com/ArnasDon/wacrm/commit/97f74e0313d2ba6ec81d12f33058e614c6b11377), 4 December | Merge of the README change | No separate behavior to port. |
+| [`97f74e03`](https://github.com/ArnasDon/wacrm/commit/97f74e0313d2ba6ec81d12f33058e614c6b11377), 4 December | Merge of the README change                                                                      | No separate behavior to port.                                                                                                                  |
 
 There are no new source-code, database migration, dependency or lockfile changes in this range. A wholesale upstream merge is unnecessary.
 

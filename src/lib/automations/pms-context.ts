@@ -78,7 +78,9 @@ export async function loadReservationAutomationContext(
   ] = await Promise.all([
     db
       .from('pms_properties')
-      .select('id, account_id, pms_integration_id, name, timezone, status, external_property_id')
+      .select(
+        'id, account_id, pms_integration_id, name, timezone, status, external_property_id'
+      )
       .eq('id', reservation.pms_property_id)
       .eq('account_id', accountId)
       .eq('pms_integration_id', reservation.pms_integration_id)

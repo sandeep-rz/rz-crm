@@ -153,13 +153,24 @@ class MemoryReconciliationStore implements PmsReconciliationStore {
     return claimed;
   }
 
-  async saveCheckpoint(current: PmsReconciliationClaim, checkpoint: ReconciliationCheckpoint, release: boolean) {
+  async saveCheckpoint(
+    current: PmsReconciliationClaim,
+    checkpoint: ReconciliationCheckpoint,
+    release: boolean
+  ) {
     const row = this.rowForLease(current);
     row.claim.checkpoint = structuredClone(checkpoint);
-    if (release) { row.status = 'pending'; row.startedAt = null; }
+    if (release) {
+      row.status = 'pending';
+      row.startedAt = null;
+    }
   }
 
-  async markCompleted(current: PmsReconciliationClaim, completedAt: string, watermark?: string) {
+  async markCompleted(
+    current: PmsReconciliationClaim,
+    completedAt: string,
+    watermark?: string
+  ) {
     const row = this.rowForLease(current);
     row.status = 'completed';
     row.startedAt = null;
@@ -754,9 +765,11 @@ describe('mapped guest reconciliation recovery', () => {
     const projections = new MemoryReservationStore();
     const guestIds = ['guest-1', 'guest-2'];
     const syncGuest = vi.fn(async () => 'updated' as const);
-    const listCandidates = vi.fn(async () => guestIds.map((externalGuestId) => ({
-      externalGuestId,
-    })));
+    const listCandidates = vi.fn(async () =>
+      guestIds.map((externalGuestId) => ({
+        externalGuestId,
+      }))
+    );
     const result = await runPmsReservationReconciliationWorker({
       ...workerDependencies(
         state,
@@ -772,9 +785,14 @@ describe('mapped guest reconciliation recovery', () => {
       PMS_GUEST_RECOVERY_BATCH_SIZE
     );
     expect(syncGuest).toHaveBeenCalledTimes(2);
-    expect(syncGuest).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      externalGuestId: 'guest-1', occurredAt: NOW.toISOString(),
-    }), expect.anything());
+    expect(syncGuest).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        externalGuestId: 'guest-1',
+        occurredAt: NOW.toISOString(),
+      }),
+      expect.anything()
+    );
     expect(state.rows[0].lastReconciledAt).toBe(NOW.toISOString());
   });
 
@@ -788,8 +806,12 @@ describe('mapped guest reconciliation recovery', () => {
         new MemoryReservationStore(),
         provider([{ items: [], nextCursor: null, hasMore: false }])
       ),
-      guestRecoveryStore: { listCandidates: async () => [{ externalGuestId: 'guest-1' }] },
-      syncGuest: async () => { throw new Error('temporary upstream failure'); },
+      guestRecoveryStore: {
+        listCandidates: async () => [{ externalGuestId: 'guest-1' }],
+      },
+      syncGuest: async () => {
+        throw new Error('temporary upstream failure');
+      },
     });
     expect(result.failed).toBe(1);
     expect(state.rows[0].lastReconciledAt).toBe('2026-09-26T00:00:00.000Z');
@@ -799,42 +821,84 @@ describe('mapped guest reconciliation recovery', () => {
     const state = new MemoryReconciliationStore();
     const result = await runPmsReservationReconciliationWorker({
       ...workerDependencies(
-        state, new MemoryReservationStore(),
+        state,
+        new MemoryReservationStore(),
         provider([{ items: [], nextCursor: null, hasMore: false }])
       ),
-      guestRecoveryStore: { listCandidates: async () => [{ externalGuestId: 'guest-1' }] },
+      guestRecoveryStore: {
+        listCandidates: async () => [{ externalGuestId: 'guest-1' }],
+      },
       syncGuest: async () => 'unmapped' as const,
     });
     expect(result.failed).toBe(1);
   });
 });
 
- describe('durable reconciliation slices', () => {
+describe('durable reconciliation slices', () => {
   it('resumes the next page with the original baseline and commits the minimum source watermark only at completion', async () => {
     const previous = '2026-09-27T00:00:00.000Z';
     const state = new MemoryReconciliationStore({ lastReconciledAt: previous });
     const projections = new MemoryReservationStore();
-    const listReservations = vi.fn(provider([
-      { items: [reservation('first')], nextCursor: 'next', hasMore: true, syncWatermark: '2026-09-28T10:00:00Z' },
-      { items: [reservation('second')], nextCursor: null, hasMore: false, syncWatermark: NOW.toISOString() },
-    ]).listReservations);
-    const deps = { ...workerDependencies(state, projections, { ...provider([]), listReservations }), maxPages: 1 };
+    const listReservations = vi.fn(
+      provider([
+        {
+          items: [reservation('first')],
+          nextCursor: 'next',
+          hasMore: true,
+          syncWatermark: '2026-09-28T10:00:00Z',
+        },
+        {
+          items: [reservation('second')],
+          nextCursor: null,
+          hasMore: false,
+          syncWatermark: NOW.toISOString(),
+        },
+      ]).listReservations
+    );
+    const deps = {
+      ...workerDependencies(state, projections, {
+        ...provider([]),
+        listReservations,
+      }),
+      maxPages: 1,
+    };
     expect((await runPmsReservationReconciliationWorker(deps)).yielded).toBe(1);
     expect(state.rows[0].lastReconciledAt).toBe(previous);
     expect(state.rows[0].claim.checkpoint?.cursor).toBe('next');
-    expect((await runPmsReservationReconciliationWorker(deps)).completed).toBe(1);
-    expect(listReservations.mock.calls.map(([input]) => input.cursor)).toEqual([null, 'next']);
+    expect((await runPmsReservationReconciliationWorker(deps)).completed).toBe(
+      1
+    );
+    expect(listReservations.mock.calls.map(([input]) => input.cursor)).toEqual([
+      null,
+      'next',
+    ]);
     expect(state.rows[0].lastReconciledAt).toBe('2026-09-28T10:00:00.000Z');
     expect(state.rows[0].claim.checkpoint).toBeNull();
   });
   it('resumes guest recovery without fetching completed reservation pages again', async () => {
     const state = new MemoryReconciliationStore();
-    const listReservations = vi.fn(provider([{ items: [], nextCursor: null, hasMore: false }]).listReservations);
+    const listReservations = vi.fn(
+      provider([{ items: [], nextCursor: null, hasMore: false }])
+        .listReservations
+    );
     const syncGuest = vi.fn(async () => 'updated' as const);
-    const deps = { ...workerDependencies(state, new MemoryReservationStore(), { ...provider([]), listReservations }),
-      guestRecoveryStore: { listCandidates: async () => Array.from({ length: 6 }, (_, i) => ({ externalGuestId: 'guest-' + i })) }, syncGuest };
+    const deps = {
+      ...workerDependencies(state, new MemoryReservationStore(), {
+        ...provider([]),
+        listReservations,
+      }),
+      guestRecoveryStore: {
+        listCandidates: async () =>
+          Array.from({ length: 6 }, (_, i) => ({
+            externalGuestId: 'guest-' + i,
+          })),
+      },
+      syncGuest,
+    };
     expect((await runPmsReservationReconciliationWorker(deps)).yielded).toBe(1);
-    expect((await runPmsReservationReconciliationWorker(deps)).completed).toBe(1);
+    expect((await runPmsReservationReconciliationWorker(deps)).completed).toBe(
+      1
+    );
     expect(listReservations).toHaveBeenCalledOnce();
     expect(syncGuest).toHaveBeenCalledTimes(6);
   });

@@ -19,18 +19,23 @@ export interface LinkedGuestReservation {
 }
 
 export interface GuestSyncStore {
-  findLinkedReservation(input: GuestSyncContext): Promise<LinkedGuestReservation | null>;
-  updateMappedContact(input: GuestSyncContext & {
-    name: string | null;
-    email: string | null;
-    phone: string | null;
-  }): Promise<boolean>;
+  findLinkedReservation(
+    input: GuestSyncContext
+  ): Promise<LinkedGuestReservation | null>;
+  updateMappedContact(
+    input: GuestSyncContext & {
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+    }
+  ): Promise<boolean>;
 }
 
 export class PmsGuestSyncError extends Error {
   constructor(
     message: string,
-    public readonly code: 'invalid_guest' | 'guest_mismatch' | 'storage_error' = 'storage_error'
+    public readonly code:
+      'invalid_guest' | 'guest_mismatch' | 'storage_error' = 'storage_error'
   ) {
     super(message);
     this.name = 'PmsGuestSyncError';
@@ -46,17 +51,28 @@ export async function syncPmsGuestContact(
   provider: PmsProvider,
   store: GuestSyncStore = new SupabaseGuestSyncStore()
 ): Promise<'updated' | 'unmapped'> {
-  if (!input.externalGuestId || !Number.isFinite(Date.parse(input.occurredAt))) {
-    throw new PmsGuestSyncError('Invalid guest ID or event time.', 'invalid_guest');
+  if (
+    !input.externalGuestId ||
+    !Number.isFinite(Date.parse(input.occurredAt))
+  ) {
+    throw new PmsGuestSyncError(
+      'Invalid guest ID or event time.',
+      'invalid_guest'
+    );
   }
   if (input.accountId !== input.integration.accountId) {
-    throw new PmsGuestSyncError('Integration account mismatch.', 'invalid_guest');
+    throw new PmsGuestSyncError(
+      'Integration account mismatch.',
+      'invalid_guest'
+    );
   }
 
   const linked = await store.findLinkedReservation(input);
   if (!linked) return 'unmapped';
 
-  const sharedPms = linked.sourceType === 'pms_reservations' || linked.sourceType === 'pms_bookings';
+  const sharedPms =
+    linked.sourceType === 'pms_reservations' ||
+    linked.sourceType === 'pms_bookings';
   let name: string | null;
   let email: string | null;
   let rawPhone: string | null;
@@ -67,8 +83,10 @@ export async function syncPmsGuestContact(
       externalPropertyId: input.externalPropertyId,
       externalGuestId: input.externalGuestId,
     });
-    if (guest.externalPropertyId !== input.externalPropertyId ||
-        guest.externalId !== input.externalGuestId) {
+    if (
+      guest.externalPropertyId !== input.externalPropertyId ||
+      guest.externalId !== input.externalGuestId
+    ) {
       throw new PmsGuestSyncError('Guest/property mismatch.', 'guest_mismatch');
     }
     name = guest.clearedFields.includes('name') ? null : guest.fullName;
@@ -82,10 +100,15 @@ export async function syncPmsGuestContact(
       externalPropertyId: input.externalPropertyId,
       externalReservationId: linked.externalId,
     });
-    if (reservation.externalPropertyId !== input.externalPropertyId ||
-        reservation.externalId !== linked.externalId ||
-        reservation.guest.externalId !== input.externalGuestId) {
-      throw new PmsGuestSyncError('Canonical guest/reservation/property mismatch.', 'guest_mismatch');
+    if (
+      reservation.externalPropertyId !== input.externalPropertyId ||
+      reservation.externalId !== linked.externalId ||
+      reservation.guest.externalId !== input.externalGuestId
+    ) {
+      throw new PmsGuestSyncError(
+        'Canonical guest/reservation/property mismatch.',
+        'guest_mismatch'
+      );
     }
     name = reservation.guest.fullName;
     email = reservation.guest.email;
@@ -94,14 +117,21 @@ export async function syncPmsGuestContact(
   }
   const normalized = rawPhone ? parseInternationalPhone(rawPhone) : null;
   const phone = explicitlyCleared ? '' : normalized ? '+' + normalized : null;
-  const updated = await store.updateMappedContact({ ...input, name, email, phone });
+  const updated = await store.updateMappedContact({
+    ...input,
+    name,
+    email,
+    phone,
+  });
   return updated ? 'updated' : 'unmapped';
 }
 
 export class SupabaseGuestSyncStore implements GuestSyncStore {
   constructor(private readonly admin: SupabaseClient = supabaseAdmin()) {}
 
-  async findLinkedReservation(input: GuestSyncContext): Promise<LinkedGuestReservation | null> {
+  async findLinkedReservation(
+    input: GuestSyncContext
+  ): Promise<LinkedGuestReservation | null> {
     const { data, error } = await this.admin
       .from('pms_reservations')
       .select('external_reservation_id, metadata')
@@ -113,26 +143,38 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (error) throw new PmsGuestSyncError('Guest reservation mapping lookup failed.');
+    if (error)
+      throw new PmsGuestSyncError('Guest reservation mapping lookup failed.');
     if (!data?.external_reservation_id) return null;
-    return { externalId: data.external_reservation_id, sourceType: typeof data.metadata?.source_type === 'string' ? data.metadata.source_type : '' };
+    return {
+      externalId: data.external_reservation_id,
+      sourceType:
+        typeof data.metadata?.source_type === 'string'
+          ? data.metadata.source_type
+          : '',
+    };
   }
 
-  async updateMappedContact(input: GuestSyncContext & {
-    name: string | null;
-    email: string | null;
-    phone: string | null;
-  }): Promise<boolean> {
-    const { data, error } = await this.admin.rpc('sync_mapped_pms_guest_contact', {
-      p_account_id: input.accountId,
-      p_integration_id: input.integration.integrationId,
-      p_property_id: input.propertyId,
-      p_external_guest_id: input.externalGuestId,
-      p_event_at: input.occurredAt,
-      p_name: input.name,
-      p_email: input.email,
-      p_phone: input.phone,
-    });
+  async updateMappedContact(
+    input: GuestSyncContext & {
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+    }
+  ): Promise<boolean> {
+    const { data, error } = await this.admin.rpc(
+      'sync_mapped_pms_guest_contact',
+      {
+        p_account_id: input.accountId,
+        p_integration_id: input.integration.integrationId,
+        p_property_id: input.propertyId,
+        p_external_guest_id: input.externalGuestId,
+        p_event_at: input.occurredAt,
+        p_name: input.name,
+        p_email: input.email,
+        p_phone: input.phone,
+      }
+    );
     if (error) throw new PmsGuestSyncError('Mapped CRM contact update failed.');
     return data === true;
   }

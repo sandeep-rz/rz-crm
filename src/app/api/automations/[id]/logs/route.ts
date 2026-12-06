@@ -56,7 +56,9 @@ export async function GET(
         reservation?: { reservation_code: string | null } | null;
       } | null;
     })[];
-    const partialIds = rows.filter((log) => log.status === 'partial').map((log) => log.id);
+    const partialIds = rows
+      .filter((log) => log.status === 'partial')
+      .map((log) => log.id);
     const activeContinuations = new Set<string>();
     const contactRecovery = new Map<string, 'waiting' | 'expired'>();
     if (partialIds.length) {
@@ -70,7 +72,8 @@ export async function GET(
       if (continuationError) throw new Error('lookup_failed');
       for (const row of continuations ?? []) {
         if (row.status === 'blocked_contact') {
-          const expired = !!row.contact_recovery_expires_at &&
+          const expired =
+            !!row.contact_recovery_expires_at &&
             Date.parse(row.contact_recovery_expires_at) <= Date.now();
           if (!contactRecovery.has(row.log_id) || !expired)
             contactRecovery.set(row.log_id, expired ? 'expired' : 'waiting');
@@ -124,14 +127,20 @@ export async function GET(
       job_status: log.trigger_job?.status,
       has_active_continuation: activeContinuations.has(log.id),
       job_attempt_count: log.trigger_job?.attempt_count,
-      ...(contactRecovery.has(log.id) ? { contact_recovery_state: contactRecovery.get(log.id) } : {}),
-      ...(log.status === 'failed' || (log.status === 'partial' && !activeContinuations.has(log.id))
+      ...(contactRecovery.has(log.id)
+        ? { contact_recovery_state: contactRecovery.get(log.id) }
+        : {}),
+      ...(log.status === 'failed' ||
+      (log.status === 'partial' && !activeContinuations.has(log.id))
         ? {
-            failure_reason: contactRecovery.get(log.id) === 'expired' ? 'contactExpired' as const : failureReason(
-              log.error_message,
-              log.steps_executed?.find((step) => step.status === 'failed')
-                ?.step_type
-            ),
+            failure_reason:
+              contactRecovery.get(log.id) === 'expired'
+                ? ('contactExpired' as const)
+                : failureReason(
+                    log.error_message,
+                    log.steps_executed?.find((step) => step.status === 'failed')
+                      ?.step_type
+                  ),
           }
         : {}),
       ...(log.retry_safety?.reason &&
@@ -150,7 +159,11 @@ export async function GET(
           : {}),
       })),
       ...(log.trigger_job_id
-        ? { manual_retry_state: contactRecovery.has(log.id) ? 'not_eligible' : eligibility.get(log.id) ?? 'not_eligible' }
+        ? {
+            manual_retry_state: contactRecovery.has(log.id)
+              ? 'not_eligible'
+              : (eligibility.get(log.id) ?? 'not_eligible'),
+          }
         : {}),
     }));
     return NextResponse.json({ automation, logs: activity });
@@ -201,7 +214,11 @@ function failureReason(
     )
   )
     return 'recipient';
-  if (code === 'contact_recovery_expired' || code === 'contact_recovery_past_checkout') return 'contactExpired';
+  if (
+    code === 'contact_recovery_expired' ||
+    code === 'contact_recovery_past_checkout'
+  )
+    return 'contactExpired';
   if (code === 'missing_or_invalid_guest_phone') return 'recipient';
   if (code === 'reservation_context_unavailable') return 'reservation';
   if (

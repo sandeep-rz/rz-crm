@@ -114,7 +114,9 @@ export async function runInitialPmsPropertySync(
       if (page.syncWatermark) {
         const ms = Date.parse(page.syncWatermark);
         if (!Number.isFinite(ms)) throw new Error('Invalid PMS watermark');
-        sourceWatermark = new Date(Math.min(ms, sourceWatermark ? Date.parse(sourceWatermark) : ms)).toISOString();
+        sourceWatermark = new Date(
+          Math.min(ms, sourceWatermark ? Date.parse(sourceWatermark) : ms)
+        ).toISOString();
       }
       for (const reservation of page.items) {
         const result = await syncPmsReservation(
@@ -130,7 +132,10 @@ export async function runInitialPmsPropertySync(
           reservationStore
         );
         if (reservation.sourceType === 'pms_reservations')
-          await schedulePmsAutomationsAfterSync({accountId:claim.accountId,reservationId:result.reservationId});
+          await schedulePmsAutomationsAfterSync({
+            accountId: claim.accountId,
+            reservationId: result.reservationId,
+          });
         reservationsProcessed++;
         if (result.contactCreated) contactsCreated++;
         else if (result.contactId) contactsReused++;

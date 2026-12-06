@@ -141,9 +141,11 @@ function safeFailure(error: unknown): {
   }
 
   if (error instanceof PmsProviderError) {
-    const retryable = ['rate_limited', 'upstream_temporary', 'timeout'].includes(
-      error.code
-    );
+    const retryable = [
+      'rate_limited',
+      'upstream_temporary',
+      'timeout',
+    ].includes(error.code);
 
     return {
       message: `provider_${error.code}: PMS canonical reservation fetch failed.`,

@@ -149,7 +149,12 @@ describe('initial PMS property synchronization', () => {
             nextCursor: 'cursor-1',
             hasMore: true,
           },
-          { items: [reservation('two')], nextCursor: null, hasMore: false, syncWatermark: '2026-09-28T11:00:00Z' },
+          {
+            items: [reservation('two')],
+            nextCursor: null,
+            hasMore: false,
+            syncWatermark: '2026-09-28T11:00:00Z',
+          },
         ]),
     });
     expect(result).toMatchObject({

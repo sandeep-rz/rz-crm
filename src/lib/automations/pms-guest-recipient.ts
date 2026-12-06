@@ -11,9 +11,16 @@ export async function isCurrentPmsGuestRecipient(
   normalizedPhone: string,
   makeProvider: (name: string) => PmsProvider = createPmsProvider
 ): Promise<boolean> {
-  if (context.source_type !== 'pms_reservations' && context.source_type !== 'pms_bookings')
+  if (
+    context.source_type !== 'pms_reservations' &&
+    context.source_type !== 'pms_bookings'
+  )
     return true;
-  if (!context.external_guest_id || !context.external_property_id || !context.external_account_id)
+  if (
+    !context.external_guest_id ||
+    !context.external_property_id ||
+    !context.external_account_id
+  )
     return false;
   const provider = makeProvider(context.provider);
   if (!provider.getGuest) return false;
@@ -27,9 +34,12 @@ export async function isCurrentPmsGuestRecipient(
     externalPropertyId: context.external_property_id,
     externalGuestId: context.external_guest_id,
   });
-  if (guest.externalId !== context.external_guest_id ||
-      guest.externalPropertyId !== context.external_property_id ||
-      guest.clearedFields.includes('phone')) return false;
+  if (
+    guest.externalId !== context.external_guest_id ||
+    guest.externalPropertyId !== context.external_property_id ||
+    guest.clearedFields.includes('phone')
+  )
+    return false;
   // An unavailable/unqualified PMS phone cannot certify a recipient.
   const phone = guest.phone ? parseInternationalPhone(guest.phone) : null;
   return phone !== null && phone === normalizedPhone;

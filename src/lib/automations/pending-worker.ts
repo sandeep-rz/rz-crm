@@ -55,12 +55,15 @@ export async function runPendingExecutionWorker(
   const db = dependencies.db ?? supabaseAdmin();
   const resume = dependencies.resume ?? resumePendingExecution;
   const now = dependencies.now ?? new Date();
-  const { data, error } = await db.rpc('claim_automation_pending_with_contact_recovery', {
-    p_batch_size: PENDING_BATCH_SIZE,
-    p_now: now.toISOString(),
-    p_stale_before: new Date(now.getTime() - PENDING_LEASE_MS).toISOString(),
-    p_max_attempts: PENDING_MAX_ATTEMPTS,
-  });
+  const { data, error } = await db.rpc(
+    'claim_automation_pending_with_contact_recovery',
+    {
+      p_batch_size: PENDING_BATCH_SIZE,
+      p_now: now.toISOString(),
+      p_stale_before: new Date(now.getTime() - PENDING_LEASE_MS).toISOString(),
+      p_max_attempts: PENDING_MAX_ATTEMPTS,
+    }
+  );
   if (error)
     throw new Error(`cannot claim pending automations: ${error.message}`);
 

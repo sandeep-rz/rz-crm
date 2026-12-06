@@ -521,7 +521,6 @@ describe('PMS webhook event processor', () => {
   });
 });
 
-
 describe('guest.updated event dispatch', () => {
   it('processes a guest update without fetching a reservation twice or scheduling automations', async () => {
     const events = new MemoryEventStore();
@@ -540,14 +539,17 @@ describe('guest.updated event dispatch', () => {
       syncGuest,
     });
     expect(result.status).toBe('processed');
-    expect(syncGuest).toHaveBeenCalledWith({
-      accountId: claim.accountId,
-      integration: context.integration,
-      propertyId: claim.propertyId,
-      externalPropertyId: '22008',
-      externalGuestId: 'guest-1',
-      occurredAt: claim.occurredAt,
-    }, canonical.provider);
+    expect(syncGuest).toHaveBeenCalledWith(
+      {
+        accountId: claim.accountId,
+        integration: context.integration,
+        propertyId: claim.propertyId,
+        externalPropertyId: '22008',
+        externalGuestId: 'guest-1',
+        occurredAt: claim.occurredAt,
+      },
+      canonical.provider
+    );
     expect(canonical.getReservation).not.toHaveBeenCalled();
     expect(scheduleAutomations).not.toHaveBeenCalled();
     expect(events.processed).toEqual([claim.id]);
@@ -559,13 +561,18 @@ describe('guest.updated event dispatch', () => {
     const canonical = providerFor(reservation);
     const syncGuest = vi.fn(async () => 'unmapped' as const);
     const scheduleAutomations = vi.fn();
-    const result = await processPmsWebhookEvent({
-      ...claim, eventType: 'guest.updated', externalResourceId: 'unmapped-guest',
-    }, {
-      ...dependencies(events, projections, canonical.provider),
-      syncGuest,
-      scheduleAutomations,
-    });
+    const result = await processPmsWebhookEvent(
+      {
+        ...claim,
+        eventType: 'guest.updated',
+        externalResourceId: 'unmapped-guest',
+      },
+      {
+        ...dependencies(events, projections, canonical.provider),
+        syncGuest,
+        scheduleAutomations,
+      }
+    );
     expect(result.status).toBe('ignored');
     expect(events.ignored).toEqual([claim.id]);
     expect(scheduleAutomations).not.toHaveBeenCalled();

@@ -440,10 +440,12 @@ describe('syncPmsReservation contact and projection pipeline', () => {
 });
 
 describe('Supabase contact enrichment conflict recovery', () => {
-  function contactStore(responses: Array<{
-    data: PmsContactRecord | null;
-    error: { code: string; message: string } | null;
-  }>) {
+  function contactStore(
+    responses: Array<{
+      data: PmsContactRecord | null;
+      error: { code: string; message: string } | null;
+    }>
+  ) {
     const updates: Array<Record<string, string>> = [];
     const admin = {
       from(table: string) {
@@ -460,7 +462,8 @@ describe('Supabase contact enrichment conflict recovery', () => {
               },
               async single() {
                 const response = responses.shift();
-                if (!response) throw new Error('Unexpected contact update call');
+                if (!response)
+                  throw new Error('Unexpected contact update call');
                 return response;
               },
             };
@@ -483,12 +486,16 @@ describe('Supabase contact enrichment conflict recovery', () => {
       data: null,
       error: {
         code: '23505',
-        message: 'duplicate key value violates unique constraint "idx_contacts_account_phone_normalized"',
+        message:
+          'duplicate key value violates unique constraint "idx_contacts_account_phone_normalized"',
       },
     };
     const { store, updates } = contactStore([
       conflict,
-      { data: { ...existing, name: 'Vishal', email: 'guest@example.com' }, error: null },
+      {
+        data: { ...existing, name: 'Vishal', email: 'guest@example.com' },
+        error: null,
+      },
     ]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -515,18 +522,24 @@ describe('Supabase contact enrichment conflict recovery', () => {
   });
 
   it('keeps the existing contact when phone is the only conflicting field', async () => {
-    const { store, updates } = contactStore([{
-      data: null,
-      error: {
-        code: '23505',
-        message: 'duplicate key value violates unique constraint "idx_contacts_account_phone_normalized"',
+    const { store, updates } = contactStore([
+      {
+        data: null,
+        error: {
+          code: '23505',
+          message:
+            'duplicate key value violates unique constraint "idx_contacts_account_phone_normalized"',
+        },
       },
-    }]);
+    ]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const contact = await store.enrichContact({
-        accountId: 'account-a', contact: existing,
-        phone: '+919829011868', name: null, email: null,
+        accountId: 'account-a',
+        contact: existing,
+        phone: '+919829011868',
+        name: null,
+        email: null,
       });
       expect(contact).toEqual(existing);
       expect(updates).toHaveLength(1);
@@ -536,14 +549,25 @@ describe('Supabase contact enrichment conflict recovery', () => {
   });
 
   it('does not swallow unrelated unique constraints', async () => {
-    const { store, updates } = contactStore([{
-      data: null,
-      error: { code: '23505', message: 'duplicate key value violates unique constraint "other_unique_constraint"' },
-    }]);
-    await expect(store.enrichContact({
-      accountId: 'account-a', contact: existing,
-      phone: '+919829011868', name: null, email: null,
-    })).rejects.toThrow('Contact enrichment failed.');
+    const { store, updates } = contactStore([
+      {
+        data: null,
+        error: {
+          code: '23505',
+          message:
+            'duplicate key value violates unique constraint "other_unique_constraint"',
+        },
+      },
+    ]);
+    await expect(
+      store.enrichContact({
+        accountId: 'account-a',
+        contact: existing,
+        phone: '+919829011868',
+        name: null,
+        email: null,
+      })
+    ).rejects.toThrow('Contact enrichment failed.');
     expect(updates).toHaveLength(1);
   });
 });

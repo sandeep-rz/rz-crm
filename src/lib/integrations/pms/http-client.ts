@@ -61,7 +61,9 @@ export class PmsHttpClient {
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         controller.abort();
-        reject(new PmsProviderError('timeout', 'RZ PMS API request timed out.'));
+        reject(
+          new PmsProviderError('timeout', 'RZ PMS API request timed out.')
+        );
       }, this.timeoutMs);
     });
     const request = async () => {
@@ -79,20 +81,31 @@ export class PmsHttpClient {
         });
       } catch {
         if (controller.signal.aborted)
-          throw new PmsProviderError('timeout', 'RZ PMS API request timed out.');
-        throw new PmsProviderError('upstream_temporary', 'RZ PMS API request failed.');
+          throw new PmsProviderError(
+            'timeout',
+            'RZ PMS API request timed out.'
+          );
+        throw new PmsProviderError(
+          'upstream_temporary',
+          'RZ PMS API request failed.'
+        );
       }
       try {
         this.checkStatus(response);
       } catch (error) {
         if (error instanceof PmsProviderError)
-          throw new PmsProviderError(error.code, error.message, undefined, { httpStatus: response.status });
+          throw new PmsProviderError(error.code, error.message, undefined, {
+            httpStatus: response.status,
+          });
         throw error;
       }
       try {
         return (await response.json()) as T;
       } catch {
-        throw new PmsProviderError('invalid_response', 'RZ PMS API returned invalid JSON.');
+        throw new PmsProviderError(
+          'invalid_response',
+          'RZ PMS API returned invalid JSON.'
+        );
       }
     };
     try {

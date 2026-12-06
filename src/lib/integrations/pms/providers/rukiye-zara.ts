@@ -209,7 +209,8 @@ export function canonicalReservationFrom(value: unknown): PmsReservation {
     canonicalAliases: aliases,
     // Identity resolution is independent of phone deliverability.
     // The automation recipient guard verifies the current guest phone.
-    guestResolution: r.guest_resolution === 'resolved' ? 'resolved' : 'unresolved',
+    guestResolution:
+      r.guest_resolution === 'resolved' ? 'resolved' : 'unresolved',
   };
 }
 
@@ -224,26 +225,45 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     externalPropertyId: string;
     externalGuestId: string;
   }): Promise<PmsGuestProfile> {
-    const response = record(await this.client.get(
-      `/v1/integrations/rz-crm/properties/${encodeURIComponent(externalPropertyId)}/guests/${encodeURIComponent(externalGuestId)}`
-    ));
+    const response = record(
+      await this.client.get(
+        `/v1/integrations/rz-crm/properties/${encodeURIComponent(externalPropertyId)}/guests/${encodeURIComponent(externalGuestId)}`
+      )
+    );
     const guest = record(response.data);
     const id = identifier(guest.external_guest_id, 'guest id');
     const property = identifier(guest.property_id, 'property id');
-    if (response.contract_version !== 'v1' || id !== externalGuestId ||
-        property !== externalPropertyId || !Array.isArray(guest.cleared_fields) ||
-        !guest.cleared_fields.every(field => field === 'name' || field === 'email' || field === 'phone') ||
-        !['full_name', 'email', 'phone'].every(key =>
-          guest[key] === null || typeof guest[key] === 'string')) {
-      throw new PmsProviderError('invalid_response', 'Invalid scoped guest profile.');
+    if (
+      response.contract_version !== 'v1' ||
+      id !== externalGuestId ||
+      property !== externalPropertyId ||
+      !Array.isArray(guest.cleared_fields) ||
+      !guest.cleared_fields.every(
+        (field) => field === 'name' || field === 'email' || field === 'phone'
+      ) ||
+      !['full_name', 'email', 'phone'].every(
+        (key) => guest[key] === null || typeof guest[key] === 'string'
+      )
+    ) {
+      throw new PmsProviderError(
+        'invalid_response',
+        'Invalid scoped guest profile.'
+      );
     }
-    const clearedFields = guest.cleared_fields as PmsGuestProfile['clearedFields'];
+    const clearedFields =
+      guest.cleared_fields as PmsGuestProfile['clearedFields'];
     return {
       externalId: id,
       externalPropertyId: property,
-      fullName: clearedFields.includes('name') ? null : nullableString(guest.full_name),
-      email: clearedFields.includes('email') ? null : nullableString(guest.email),
-      phone: clearedFields.includes('phone') ? null : nullableString(guest.phone),
+      fullName: clearedFields.includes('name')
+        ? null
+        : nullableString(guest.full_name),
+      email: clearedFields.includes('email')
+        ? null
+        : nullableString(guest.email),
+      phone: clearedFields.includes('phone')
+        ? null
+        : nullableString(guest.phone),
       clearedFields,
     };
   }

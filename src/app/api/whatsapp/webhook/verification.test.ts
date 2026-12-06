@@ -15,12 +15,10 @@ const request = (token: string) =>
   );
 beforeEach(() => {
   vi.stubEnv('META_WEBHOOK_VERIFY_TOKEN', 'shared-verification-token');
-  h.read
-    .mockReset()
-    .mockResolvedValue({
-      data: [{ id: 'legacy', verify_token: encrypt('legacy-token') }],
-      error: null,
-    });
+  h.read.mockReset().mockResolvedValue({
+    data: [{ id: 'legacy', verify_token: encrypt('legacy-token') }],
+    error: null,
+  });
 });
 it('verifies the provider app before any customer connection exists', async () => {
   const response = await GET(request('shared-verification-token'));

@@ -152,11 +152,19 @@ export async function processPmsAutomationJob(
       );
     }
     if (reservation.historical_alias) {
-      await store.markSuppressed(job, now().toISOString(), 'Historical room reservation is represented by its canonical parent.');
+      await store.markSuppressed(
+        job,
+        now().toISOString(),
+        'Historical room reservation is represented by its canonical parent.'
+      );
       return 'suppressed';
     }
     if (reservation.guest_identity_unresolved) {
-      await store.markRescheduled(job, new Date(now().getTime() + 15 * 60_000).toISOString(), 'Canonical guest identity unresolved.');
+      await store.markRescheduled(
+        job,
+        new Date(now().getTime() + 15 * 60_000).toISOString(),
+        'Canonical guest identity unresolved.'
+      );
       return 'rescheduled';
     }
     if (
@@ -172,9 +180,17 @@ export async function processPmsAutomationJob(
       );
       return 'suppressed';
     }
-    if ((job.triggerType === 'reservation_cancelled' && !isCancelled(reservation.reservation_status)) ||
-        (job.triggerType === 'reservation_confirmed' && reservation.reservation_status !== 'confirmed')) {
-      await store.markSuppressed(job, now().toISOString(), 'Reservation lifecycle has advanced.');
+    if (
+      (job.triggerType === 'reservation_cancelled' &&
+        !isCancelled(reservation.reservation_status)) ||
+      (job.triggerType === 'reservation_confirmed' &&
+        reservation.reservation_status !== 'confirmed')
+    ) {
+      await store.markSuppressed(
+        job,
+        now().toISOString(),
+        'Reservation lifecycle has advanced.'
+      );
       return 'suppressed';
     }
     if (

@@ -88,7 +88,13 @@ export function validateRzPmsWebhookEnvelope(
   if (type.startsWith('reservation.') && resource.type !== 'reservation') {
     return { success: false };
   }
-  if (type === 'guest.updated' && (resource.type !== 'guest' || source?.type !== 'pms_users' || source.id !== resource.id || value.data.guest_id !== resource.id)) {
+  if (
+    type === 'guest.updated' &&
+    (resource.type !== 'guest' ||
+      source?.type !== 'pms_users' ||
+      source.id !== resource.id ||
+      value.data.guest_id !== resource.id)
+  ) {
     return { success: false };
   }
 

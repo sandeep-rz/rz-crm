@@ -626,7 +626,7 @@ export function ContactDetailView({
               >
                 <TabsList
                   variant="line"
-                  className="border-border bg-popover h-12 w-full max-w-none justify-start gap-1 overflow-x-auto border-b px-4 [scrollbar-width:none] group-data-horizontal/tabs:h-12 sm:px-6 [&::-webkit-scrollbar]:hidden"
+                  className="border-border bg-popover h-12 w-full max-w-none [scrollbar-width:none] justify-start gap-1 overflow-x-auto border-b px-4 group-data-horizontal/tabs:h-12 sm:px-6 [&::-webkit-scrollbar]:hidden"
                 >
                   <TabsTrigger value="details" className={tabTriggerClass}>
                     {t('tabs.details')}

@@ -80,7 +80,7 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $$
 BEGIN
   IF p_limit IS NULL OR p_limit < 1 OR p_limit > 50 THEN
     RAISE EXCEPTION 'PMS reconciliation claim limit must be between 1 and 50.';
@@ -155,7 +155,7 @@ BEGIN
    AND integration.account_id = claimed.account_id
    AND integration.status = 'connected';
 END;
-$;
+$$;
 
 REVOKE ALL
 ON FUNCTION public.claim_pms_reconciliation_properties(

@@ -4,6 +4,7 @@ import type { PmsProvider, PmsReservation } from './provider';
 import {
   PmsGuestSyncError,
   syncPmsGuestContact,
+  applyPmsGuestDelta,
   type GuestSyncContext,
   type GuestSyncStore,
 } from './guest-sync';
@@ -179,5 +180,31 @@ describe('PMS guest.updated contact sync', () => {
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({ phone: '' })
     );
+  });
+});
+
+describe('incremental PMS guest snapshots', () => {
+  const guest = { externalId: ctx.externalGuestId, externalPropertyId: ctx.externalPropertyId,
+    updatedAt: '2026-11-21T13:15:25.123456Z', fullName: 'Synthetic guest',
+    email: null, phone: null, clearedFields: ['phone' as const] };
+  it('uses source version and explicit phone clear without another HTTP fetch', async () => {
+    const h = harness();
+    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('updated');
+    expect(h.getReservation).not.toHaveBeenCalled();
+    expect(h.updateMappedContact).toHaveBeenCalledWith(expect.objectContaining({
+      occurredAt: guest.updatedAt, sourceVersion: true, phone: '',
+    }));
+  });
+  it('does not mutate an unrelated or unmapped guest', async () => {
+    const h = harness();
+    await expect(applyPmsGuestDelta(ctx, {...guest, externalPropertyId: 'wrong'}, h.store)).rejects.toMatchObject({code: 'guest_mismatch'});
+    h.findLinkedReservation.mockResolvedValue(null as never);
+    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('unmapped');
+    expect(h.updateMappedContact).not.toHaveBeenCalled();
+  });
+  it('does not silently swallow a persisted phone conflict', async () => {
+    const h = harness();
+    h.updateMappedContact.mockRejectedValue(new PmsGuestSyncError('conflict', 'phone_conflict'));
+    await expect(applyPmsGuestDelta(ctx, guest, h.store)).rejects.toMatchObject({code:'phone_conflict'});
   });
 });

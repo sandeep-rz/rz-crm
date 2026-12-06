@@ -135,7 +135,9 @@ class MemoryReconciliationStore implements PmsReconciliationStore {
       const due =
         row.status !== 'processing' &&
         (!row.nextAttemptAt || row.nextAttemptAt <= input.now) &&
-        (!!row.claim.checkpoint || !row.lastReconciledAt || row.lastReconciledAt <= input.dueBefore);
+        (!!row.claim.checkpoint ||
+          !row.lastReconciledAt ||
+          row.lastReconciledAt <= input.dueBefore);
       if (!row.active || !row.connected || (!stale && !due)) continue;
       if (claimed.length >= input.limit) break;
       row.status = 'processing';
@@ -908,18 +910,53 @@ describe('durable reconciliation slices', () => {
 
 describe('incremental guest recovery', () => {
   it('resumes a guest page without replaying reservation pages and saves source watermark', async () => {
-    const state = new MemoryReconciliationStore({}, { ...claim, lastGuestReconciledAt: '2026-09-27T00:00:00Z' });
-    const canonical = provider([{ items: [], nextCursor: null, hasMore: false }]);
+    const state = new MemoryReconciliationStore(
+      {},
+      { ...claim, lastGuestReconciledAt: '2026-09-27T00:00:00Z' }
+    );
+    const canonical = provider([
+      { items: [], nextCursor: null, hasMore: false },
+    ]);
     const watermark = '2026-09-28T11:59:00.123456Z';
-    const guest = { externalId: 'guest-1', externalPropertyId: claim.externalPropertyId, fullName: 'Guest', email: null, phone: null, clearedFields: [], updatedAt: watermark };
-    const listGuests = vi.fn<NonNullable<PmsProvider['listGuests']>>().mockResolvedValueOnce({ items: [guest], syncWatermark: watermark, hasMore: true, nextCursor: 'guest-next' }).mockResolvedValueOnce({ items: [], syncWatermark: watermark, hasMore: false, nextCursor: null });
+    const guest = {
+      externalId: 'guest-1',
+      externalPropertyId: claim.externalPropertyId,
+      fullName: 'Guest',
+      email: null,
+      phone: null,
+      clearedFields: [],
+      updatedAt: watermark,
+    };
+    const listGuests = vi
+      .fn<NonNullable<PmsProvider['listGuests']>>()
+      .mockResolvedValueOnce({
+        items: [guest],
+        syncWatermark: watermark,
+        hasMore: true,
+        nextCursor: 'guest-next',
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        syncWatermark: watermark,
+        hasMore: false,
+        nextCursor: null,
+      });
     canonical.listGuests = listGuests;
     const applyGuestDelta = vi.fn(async () => 'updated' as const);
-    const deps = { ...workerDependencies(state, new MemoryReservationStore(), canonical), applyGuestDelta };
+    const deps = {
+      ...workerDependencies(state, new MemoryReservationStore(), canonical),
+      applyGuestDelta,
+    };
     expect((await runPmsReservationReconciliationWorker(deps)).yielded).toBe(1);
-    expect(state.rows[0].claim.checkpoint?.guestDelta?.cursor).toBe('guest-next');
-    expect(state.rows[0].claim.lastGuestReconciledAt).toBe('2026-09-27T00:00:00Z');
-    expect((await runPmsReservationReconciliationWorker(deps)).completed).toBe(1);
+    expect(state.rows[0].claim.checkpoint?.guestDelta?.cursor).toBe(
+      'guest-next'
+    );
+    expect(state.rows[0].claim.lastGuestReconciledAt).toBe(
+      '2026-09-27T00:00:00Z'
+    );
+    expect((await runPmsReservationReconciliationWorker(deps)).completed).toBe(
+      1
+    );
     expect(state.rows[0].claim.lastGuestReconciledAt).toBe(watermark);
     expect(applyGuestDelta).toHaveBeenCalledTimes(1);
     expect(listGuests.mock.calls[1][0].cursor).toBe('guest-next');

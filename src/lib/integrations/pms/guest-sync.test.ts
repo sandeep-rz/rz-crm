@@ -185,80 +185,127 @@ describe('PMS guest.updated contact sync', () => {
 });
 
 describe('incremental PMS guest snapshots', () => {
-  const guest = { externalId: ctx.externalGuestId, externalPropertyId: ctx.externalPropertyId,
-    updatedAt: '2026-11-21T13:15:25.123456Z', fullName: 'Synthetic guest',
-    email: null, phone: null, clearedFields: ['phone' as const] };
+  const guest = {
+    externalId: ctx.externalGuestId,
+    externalPropertyId: ctx.externalPropertyId,
+    updatedAt: '2026-11-21T13:15:25.123456Z',
+    fullName: 'Synthetic guest',
+    email: null,
+    phone: null,
+    clearedFields: ['phone' as const],
+  };
   it('uses source version and explicit phone clear without another HTTP fetch', async () => {
     const h = harness();
     expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('updated');
     expect(h.getReservation).not.toHaveBeenCalled();
-    expect(h.updateMappedContact).toHaveBeenCalledWith(expect.objectContaining({
-      occurredAt: guest.updatedAt, sourceVersion: true, phone: '',
-    }));
+    expect(h.updateMappedContact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        occurredAt: guest.updatedAt,
+        sourceVersion: true,
+        phone: '',
+      })
+    );
   });
   it('does not mutate an unrelated or unmapped guest', async () => {
     const h = harness();
-    await expect(applyPmsGuestDelta(ctx, {...guest, externalPropertyId: 'wrong'}, h.store)).rejects.toMatchObject({code: 'guest_mismatch'});
+    await expect(
+      applyPmsGuestDelta(
+        ctx,
+        { ...guest, externalPropertyId: 'wrong' },
+        h.store
+      )
+    ).rejects.toMatchObject({ code: 'guest_mismatch' });
     h.findLinkedReservation.mockResolvedValue(null as never);
     expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('unmapped');
     expect(h.updateMappedContact).not.toHaveBeenCalled();
   });
   it('does not silently swallow a persisted phone conflict', async () => {
     const h = harness();
-    h.updateMappedContact.mockRejectedValue(new PmsGuestSyncError('conflict', 'phone_conflict'));
-    await expect(applyPmsGuestDelta(ctx, guest, h.store)).rejects.toMatchObject({code:'phone_conflict'});
+    h.updateMappedContact.mockRejectedValue(
+      new PmsGuestSyncError('conflict', 'phone_conflict')
+    );
+    await expect(applyPmsGuestDelta(ctx, guest, h.store)).rejects.toMatchObject(
+      { code: 'phone_conflict' }
+    );
   });
 });
 
 describe('verified guest conflict resolution', () => {
   const input = {
-    ...ctx, expectedContactId: 'old-contact', targetContactId: 'verified-contact',
-    expectedSourceAt: '2026-11-21T13:15:25.123456Z', verifiedPhone: '+919876543210',
+    ...ctx,
+    expectedContactId: 'old-contact',
+    targetContactId: 'verified-contact',
+    expectedSourceAt: '2026-11-21T13:15:25.123456Z',
+    verifiedPhone: '+919876543210',
   };
   function setup() {
     const h = harness();
     const getGuest = vi.fn(async () => ({
-      externalId: ctx.externalGuestId, externalPropertyId: ctx.externalPropertyId,
-      updatedAt: input.expectedSourceAt, fullName: 'Synthetic guest',
-      email: null, phone: input.verifiedPhone, clearedFields: [] as Array<'name' | 'email' | 'phone'>,
+      externalId: ctx.externalGuestId,
+      externalPropertyId: ctx.externalPropertyId,
+      updatedAt: input.expectedSourceAt,
+      fullName: 'Synthetic guest',
+      email: null,
+      phone: input.verifiedPhone,
+      clearedFields: [] as Array<'name' | 'email' | 'phone'>,
     }));
     h.provider.getGuest = getGuest;
-    const rpc = vi.fn(async () => ({data: 1, error: null}));
+    const rpc = vi.fn(async () => ({ data: 1, error: null }));
     const query = {
-      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
-      not: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn(async () => ({data: {external_reservation_id: 'r1', metadata: {source_type: 'pms_bookings'}}, error: null})),
+      maybeSingle: vi.fn(async () => ({
+        data: {
+          external_reservation_id: 'r1',
+          metadata: { source_type: 'pms_bookings' },
+        },
+        error: null,
+      })),
     };
-    const admin = {rpc, from: vi.fn(() => query)};
-    return {provider: h.provider, getGuest, admin, rpc};
+    const admin = { rpc, from: vi.fn(() => query) };
+    return { provider: h.provider, getGuest, admin, rpc };
   }
   it('rechecks the canonical guest before atomic remapping', async () => {
     const h = setup();
-    await expect(resolveVerifiedPmsGuestConflict(input, h.provider, h.admin as never)).resolves.toBe(1);
-    expect(h.rpc).toHaveBeenCalledWith('resolve_pms_guest_phone_conflict', expect.objectContaining({
-      p_account_id: ctx.accountId, p_integration_id: ctx.integration.integrationId,
-      p_expected_contact_id: input.expectedContactId, p_target_contact_id: input.targetContactId,
-      p_expected_source_at: input.expectedSourceAt, p_verified_phone: input.verifiedPhone,
-    }));
+    await expect(
+      resolveVerifiedPmsGuestConflict(input, h.provider, h.admin as never)
+    ).resolves.toBe(1);
+    expect(h.rpc).toHaveBeenCalledWith(
+      'resolve_pms_guest_phone_conflict',
+      expect.objectContaining({
+        p_account_id: ctx.accountId,
+        p_integration_id: ctx.integration.integrationId,
+        p_expected_contact_id: input.expectedContactId,
+        p_target_contact_id: input.targetContactId,
+        p_expected_source_at: input.expectedSourceAt,
+        p_verified_phone: input.verifiedPhone,
+      })
+    );
   });
   it('rejects stale or changed canonical identity without calling SQL', async () => {
     const h = setup();
     const guest = await h.getGuest();
     for (const changed of [
-      {...guest, externalPropertyId: 'other-property'},
-      {...guest, updatedAt: '2026-11-21T13:15:25.123457Z'},
-      {...guest, phone: '+919999999999'},
-      {...guest, clearedFields: ['phone' as const]},
+      { ...guest, externalPropertyId: 'other-property' },
+      { ...guest, updatedAt: '2026-11-21T13:15:25.123457Z' },
+      { ...guest, phone: '+919999999999' },
+      { ...guest, clearedFields: ['phone' as const] },
     ]) {
       h.getGuest.mockResolvedValueOnce(changed);
-      await expect(resolveVerifiedPmsGuestConflict(input, h.provider, h.admin as never)).rejects.toMatchObject({code: 'guest_mismatch'});
+      await expect(
+        resolveVerifiedPmsGuestConflict(input, h.provider, h.admin as never)
+      ).rejects.toMatchObject({ code: 'guest_mismatch' });
     }
     expect(h.rpc).not.toHaveBeenCalled();
   });
   it('does not report success when the transactional guard refuses the remap', async () => {
     const h = setup();
-    h.rpc.mockResolvedValueOnce({data: 0, error: null});
-    await expect(resolveVerifiedPmsGuestConflict(input, h.provider, h.admin as never)).rejects.toMatchObject({code:'storage_error'});
+    h.rpc.mockResolvedValueOnce({ data: 0, error: null });
+    await expect(
+      resolveVerifiedPmsGuestConflict(input, h.provider, h.admin as never)
+    ).rejects.toMatchObject({ code: 'storage_error' });
   });
 });

@@ -9,7 +9,11 @@ import {
   type PmsProvider,
 } from './provider';
 import { createPmsProvider } from './registry';
-import { syncPmsGuestContact, applyPmsGuestDelta, PmsGuestSyncError } from './guest-sync';
+import {
+  syncPmsGuestContact,
+  applyPmsGuestDelta,
+  PmsGuestSyncError,
+} from './guest-sync';
 import {
   PmsReservationSyncError,
   SupabasePmsReservationSyncStore,
@@ -30,7 +34,13 @@ export interface ReconciliationCheckpoint {
   watermark?: string;
   reservationsDone: boolean;
   guestIds?: string[];
-  guestDelta?: { cursor: string | null; since: string | null; watermark?: string; done: boolean; seen: string[] };
+  guestDelta?: {
+    cursor: string | null;
+    since: string | null;
+    watermark?: string;
+    done: boolean;
+    seen: string[];
+  };
   transientFailures?: number;
   guestOffset: number;
   startedAt: string;
@@ -323,31 +333,52 @@ export async function reconcilePmsProperty(
     }
 
     if (provider.listGuests) {
-      if (Date.now() >= deadline && reservationsProcessed > 0) return await yieldSlice();
-      const delta = checkpoint.guestDelta ??= {
-        cursor: null, since: claim.lastGuestReconciledAt ?? null, done: false, seen: [],
-      };
+      if (Date.now() >= deadline && reservationsProcessed > 0)
+        return await yieldSlice();
+      const delta = (checkpoint.guestDelta ??= {
+        cursor: null,
+        since: claim.lastGuestReconciledAt ?? null,
+        done: false,
+        seen: [],
+      });
       if (!delta.done) {
         const page = await provider.listGuests({
-          integration: claim.integration, externalPropertyId: claim.externalPropertyId,
-          updatedSince: delta.since, cursor: delta.cursor, limit: 10,
+          integration: claim.integration,
+          externalPropertyId: claim.externalPropertyId,
+          updatedSince: delta.since,
+          cursor: delta.cursor,
+          limit: 10,
         });
-        if (!Number.isFinite(Date.parse(page.syncWatermark)) ||
-            (delta.watermark && delta.watermark !== page.syncWatermark) ||
-            (delta.since && Date.parse(page.syncWatermark) < Date.parse(delta.since)) ||
-            (page.hasMore && (!page.nextCursor || delta.seen.includes(page.nextCursor))) ||
-            (!page.hasMore && page.nextCursor !== null))
+        if (
+          !Number.isFinite(Date.parse(page.syncWatermark)) ||
+          (delta.watermark && delta.watermark !== page.syncWatermark) ||
+          (delta.since &&
+            Date.parse(page.syncWatermark) < Date.parse(delta.since)) ||
+          (page.hasMore &&
+            (!page.nextCursor || delta.seen.includes(page.nextCursor))) ||
+          (!page.hasMore && page.nextCursor !== null)
+        )
           throw new Error('Guest pagination did not advance safely.');
         for (const guest of page.items) {
           try {
-            await (dependencies.applyGuestDelta ?? applyPmsGuestDelta)({
-              accountId: claim.accountId, integration: claim.integration,
-              propertyId: claim.propertyId, externalPropertyId: claim.externalPropertyId,
-              externalGuestId: guest.externalId, occurredAt: guest.updatedAt,
-            }, guest);
+            await (dependencies.applyGuestDelta ?? applyPmsGuestDelta)(
+              {
+                accountId: claim.accountId,
+                integration: claim.integration,
+                propertyId: claim.propertyId,
+                externalPropertyId: claim.externalPropertyId,
+                externalGuestId: guest.externalId,
+                occurredAt: guest.updatedAt,
+              },
+              guest
+            );
           } catch (error) {
             // The RPC persists the conflict before returning it; leave the contact blocked.
-            if (!(error instanceof PmsGuestSyncError && error.code === 'phone_conflict')) throw error;
+            if (!(
+              error instanceof PmsGuestSyncError &&
+              error.code === 'phone_conflict'
+            ))
+              throw error;
           }
           guestsChecked++;
         }
@@ -360,73 +391,77 @@ export async function reconcilePmsProperty(
         if (!delta.done) return await yieldSlice();
       }
     } else {
-    // Rotate through existing mapped PMS guests;
-    // no directory-only guests.
-    // Use the start-of-run timestamp as a conservative
-    // checkpoint. A webhook emitted after the run starts
-    // has a newer source timestamp and still wins.
-    const recoveryStore: PmsGuestRecoveryStore =
-      dependencies.guestRecoveryStore ?? new SupabasePmsGuestRecoveryStore();
+      // Rotate through existing mapped PMS guests;
+      // no directory-only guests.
+      // Use the start-of-run timestamp as a conservative
+      // checkpoint. A webhook emitted after the run starts
+      // has a newer source timestamp and still wins.
+      const recoveryStore: PmsGuestRecoveryStore =
+        dependencies.guestRecoveryStore ?? new SupabasePmsGuestRecoveryStore();
 
-    if (!checkpoint.guestIds) {
-      const candidates: PmsGuestRecoveryCandidate[] =
-        await recoveryStore.listCandidates(
-          claim,
-          PMS_GUEST_RECOVERY_BATCH_SIZE
+      if (!checkpoint.guestIds) {
+        const candidates: PmsGuestRecoveryCandidate[] =
+          await recoveryStore.listCandidates(
+            claim,
+            PMS_GUEST_RECOVERY_BATCH_SIZE
+          );
+
+        checkpoint.guestIds = candidates.map(
+          (candidate) => candidate.externalGuestId
         );
 
-      checkpoint.guestIds = candidates.map(
-        (candidate) => candidate.externalGuestId
-      );
+        await store.saveCheckpoint(claim, checkpoint, false);
+      }
 
-      await store.saveCheckpoint(claim, checkpoint, false);
-    }
+      // Use a stable, non-optional local variable so
+      // TypeScript retains the correct type across awaits.
+      const guestIds: string[] = checkpoint.guestIds ?? [];
 
-    // Use a stable, non-optional local variable so
-    // TypeScript retains the correct type across awaits.
-    const guestIds: string[] = checkpoint.guestIds ?? [];
+      const reconcileAt = checkpoint.startedAt;
 
-    const reconcileAt = checkpoint.startedAt;
+      while (checkpoint.guestOffset < guestIds.length) {
+        const externalGuestId = guestIds[checkpoint.guestOffset];
 
-    while (checkpoint.guestOffset < guestIds.length) {
-      const externalGuestId = guestIds[checkpoint.guestOffset];
-
-      const outcome = await (dependencies.syncGuest ?? syncPmsGuestContact)(
-        {
-          accountId: claim.accountId,
-          integration: claim.integration,
-          propertyId: claim.propertyId,
-          externalPropertyId: claim.externalPropertyId,
-          externalGuestId,
-          occurredAt: reconcileAt,
-        },
-        provider
-      );
-
-      if (outcome !== 'updated') {
-        // Do not advance the property watermark if
-        // an expected mapping vanished.
-        throw new PmsGuestSyncError(
-          'Mapped reconciliation guest became unavailable.'
+        const outcome = await (dependencies.syncGuest ?? syncPmsGuestContact)(
+          {
+            accountId: claim.accountId,
+            integration: claim.integration,
+            propertyId: claim.propertyId,
+            externalPropertyId: claim.externalPropertyId,
+            externalGuestId,
+            occurredAt: reconcileAt,
+          },
+          provider
         );
-      }
 
-      guestsChecked++;
-      checkpoint.guestOffset++;
+        if (outcome !== 'updated') {
+          // Do not advance the property watermark if
+          // an expected mapping vanished.
+          throw new PmsGuestSyncError(
+            'Mapped reconciliation guest became unavailable.'
+          );
+        }
 
-      await store.saveCheckpoint(claim, checkpoint, false);
+        guestsChecked++;
+        checkpoint.guestOffset++;
 
-      if (
-        checkpoint.guestOffset < guestIds.length &&
-        (guestsChecked >= GUEST_SLICE_SIZE || Date.now() >= deadline)
-      ) {
-        return await yieldSlice();
+        await store.saveCheckpoint(claim, checkpoint, false);
+
+        if (
+          checkpoint.guestOffset < guestIds.length &&
+          (guestsChecked >= GUEST_SLICE_SIZE || Date.now() >= deadline)
+        ) {
+          return await yieldSlice();
+        }
       }
     }
 
-    }
-
-    await store.markCompleted(claim, now().toISOString(), checkpoint.watermark, checkpoint.guestDelta?.watermark);
+    await store.markCompleted(
+      claim,
+      now().toISOString(),
+      checkpoint.watermark,
+      checkpoint.guestDelta?.watermark
+    );
 
     return {
       propertyId: claim.propertyId,
@@ -438,7 +473,9 @@ export async function reconcilePmsProperty(
     const failedAt = now();
 
     try {
-      const transient = error instanceof PmsProviderError && ['timeout','upstream_temporary','rate_limited'].includes(error.code);
+      const transient =
+        error instanceof PmsProviderError &&
+        ['timeout', 'upstream_temporary', 'rate_limited'].includes(error.code);
       if (transient) {
         checkpoint.transientFailures = (checkpoint.transientFailures ?? 0) + 1;
         await store.saveCheckpoint(claim, checkpoint, false);
@@ -446,7 +483,13 @@ export async function reconcilePmsProperty(
       await store.markFailed(claim, {
         error: safeFailure(error),
         nextAttemptAt: new Date(
-          failedAt.getTime() + (transient ? Math.min(60, 5 * 2 ** Math.min(4, (checkpoint.transientFailures ?? 1) - 1)) * 60_000 : PMS_RECONCILIATION_INTERVAL_MS)
+          failedAt.getTime() +
+            (transient
+              ? Math.min(
+                  60,
+                  5 * 2 ** Math.min(4, (checkpoint.transientFailures ?? 1) - 1)
+                ) * 60_000
+              : PMS_RECONCILIATION_INTERVAL_MS)
         ).toISOString(),
       });
     } catch {
@@ -591,7 +634,9 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
           : (watermarks.get(row.property_id as string)
               ?.initial_sync_source_watermark ?? null)),
 
-      lastGuestReconciledAt: watermarks.get(row.property_id as string)?.last_guest_reconciled_at ?? null,
+      lastGuestReconciledAt:
+        watermarks.get(row.property_id as string)?.last_guest_reconciled_at ??
+        null,
       checkpoint: watermarks.get(row.property_id as string)
         ?.reconciliation_checkpoint as ReconciliationCheckpoint | null,
 

@@ -344,17 +344,45 @@ describe('canonical parent contract', () => {
 
 describe('guest delta adapter', () => {
   const updatedAt = '2026-12-06T06:00:00.123456Z';
-  const guest = { external_guest_id:'00000000-0000-4000-8000-000000000001', property_id:22008, full_name:'Synthetic guest', email:null, phone:null, cleared_fields:['phone'], updated_at:updatedAt };
-  const page = { contract_version:'v1', sync_watermark:updatedAt, data:[guest], pagination:{has_more:false,next_cursor:null} };
-  const input = { integration:{} as never, externalPropertyId:'22008', updatedSince:null, cursor:null, limit:10 };
+  const guest = {
+    external_guest_id: '00000000-0000-4000-8000-000000000001',
+    property_id: 22008,
+    full_name: 'Synthetic guest',
+    email: null,
+    phone: null,
+    cleared_fields: ['phone'],
+    updated_at: updatedAt,
+  };
+  const page = {
+    contract_version: 'v1',
+    sync_watermark: updatedAt,
+    data: [guest],
+    pagination: { has_more: false, next_cursor: null },
+  };
+  const input = {
+    integration: {} as never,
+    externalPropertyId: '22008',
+    updatedSince: null,
+    cursor: null,
+    limit: 10,
+  };
   it('preserves source version and cleared fields', async () => {
     const result = await providerFor(page).listGuests(input);
     expect(result.syncWatermark).toBe(updatedAt);
-    expect(result.items[0]).toMatchObject({updatedAt,clearedFields:['phone'],phone:null});
+    expect(result.items[0]).toMatchObject({
+      updatedAt,
+      clearedFields: ['phone'],
+      phone: null,
+    });
   });
   it('rejects cross-property rows and invalid versions', async () => {
-    for (const bad of [{...guest,property_id:7},{...guest,updated_at:'not-a-date'}]) {
-      await expect(providerFor({...page,data:[bad]}).listGuests(input)).rejects.toMatchObject({code:'invalid_response'});
+    for (const bad of [
+      { ...guest, property_id: 7 },
+      { ...guest, updated_at: 'not-a-date' },
+    ]) {
+      await expect(
+        providerFor({ ...page, data: [bad] }).listGuests(input)
+      ).rejects.toMatchObject({ code: 'invalid_response' });
     }
   });
 });

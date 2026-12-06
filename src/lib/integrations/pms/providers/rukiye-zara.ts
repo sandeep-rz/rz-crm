@@ -298,6 +298,7 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
         ? null
         : nullableString(guest.phone),
       clearedFields,
+      ...(typeof guest.updated_at === 'string' && Number.isFinite(Date.parse(guest.updated_at)) ? { updatedAt: guest.updated_at } : {}),
     };
   }
   async getProperty({

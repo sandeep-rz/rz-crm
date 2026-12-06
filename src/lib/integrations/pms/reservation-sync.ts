@@ -32,6 +32,8 @@ export interface PmsReservationRecord {
   id: string;
   externalUpdatedAt: string | null;
   contactId?: string | null;
+  canonicalSourceVersion?: string | null;
+  canonicalReservationId?: string | null;
 }
 
 export interface PmsReservationSyncStore {
@@ -138,6 +140,34 @@ function incomingTimestamp(value: string | null): number | null {
   if (!value) return null;
   const time = Date.parse(value);
   return Number.isFinite(time) ? time : null;
+}
+
+function canonicalVersion(value: string | null | undefined): bigint | null {
+  if (!value || !/^[1-9][0-9]{0,18}$/.test(value)) return null;
+  const parsed = BigInt(value);
+  return parsed <= BigInt('9223372036854775807') ? parsed : null;
+}
+
+/** Read-side fast rejection; database CAS is still the commit-time authority. */
+export function isStaleReservationSnapshot(
+  reservation: PmsReservation,
+  existing: PmsReservationRecord | null
+): boolean {
+  const isCanonical = reservation.sourceType === 'pms_reservations';
+  const incomingVersion = isCanonical ? canonicalVersion(reservation.sourceVersion) : null;
+  if (isCanonical && incomingVersion === null)
+    throw new PmsReservationSyncError('Canonical source version missing or invalid.');
+  if (!existing) return false;
+  if (existing.canonicalReservationId) return true;
+  const storedVersion = canonicalVersion(existing.canonicalSourceVersion);
+  if (existing.canonicalSourceVersion != null && storedVersion === null)
+    throw new PmsReservationSyncError('Invalid stored canonical source version.');
+  if (storedVersion !== null)
+    return !isCanonical || incomingVersion! <= storedVersion;
+  if (isCanonical) return false;
+  const incoming = incomingTimestamp(reservation.updatedAt);
+  const stored = incomingTimestamp(existing.externalUpdatedAt);
+  return stored !== null && (incoming === null || stored > incoming);
 }
 
 function shouldEnrichEmail(email: string | null): email is string {
@@ -263,36 +293,30 @@ export async function syncPmsReservation(
     throw new PmsReservationSyncError('PMS provider is required.');
   }
 
-  if (input.reservation.sourceType === 'pms_reservations') {
-    if (!store.reconcileCanonicalIdentity)
-      throw new PmsReservationSyncError(
-        'Canonical identity reconciliation unavailable.'
-      );
-    await store.reconcileCanonicalIdentity(input);
-  }
-  const existing = await store.findReservation({
+  const lookup = () => store.findReservation({
     accountId: input.accountId,
     integrationId: input.integration.integrationId,
     externalReservationId: input.reservation.externalId,
   });
-  // Reject stale legacy snapshots before resolving or enriching contacts.
-  // The persistence-layer CAS remains necessary for concurrent writers.
-  // Canonical projections use their separate source-version RPC guard.
-  const incoming = incomingTimestamp(input.reservation.updatedAt);
-  const stored = incomingTimestamp(existing?.externalUpdatedAt ?? null);
-  if (
-    input.reservation.sourceType !== 'pms_reservations' &&
-    existing &&
-    stored !== null &&
-    (incoming === null || stored > incoming)
-  ) {
-    return {
-      reservationId: existing.id,
-      contactId: existing.contactId ?? null,
-      contactCreated: false,
-      externalGuestMapped: false,
-      skippedStale: true,
-    };
+  let existing = await lookup();
+  const staleResult = (record: PmsReservationRecord): PmsReservationSyncResult => ({
+    reservationId: record.canonicalReservationId ?? record.id,
+    contactId: record.contactId ?? null,
+    contactCreated: false,
+    externalGuestMapped: false,
+    skippedStale: true,
+  });
+  if (isStaleReservationSnapshot(input.reservation, existing) && existing)
+    return staleResult(existing);
+  if (input.reservation.sourceType === 'pms_reservations') {
+    if (!store.reconcileCanonicalIdentity)
+      throw new PmsReservationSyncError('Canonical identity reconciliation unavailable.');
+    await store.reconcileCanonicalIdentity(input);
+    // Alias promotion may have created a new parent lookup or another writer
+    // may have advanced the source version. Recheck before contact resolution.
+    existing = await lookup();
+    if (isStaleReservationSnapshot(input.reservation, existing) && existing)
+      return staleResult(existing);
   }
   const contact =
     input.reservation.sourceType === 'pms_reservations' &&
@@ -512,7 +536,7 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
   }) {
     const { data, error } = await this.admin
       .from('pms_reservations')
-      .select('id, external_updated_at, contact_id')
+      .select('id, external_updated_at, contact_id, canonical_version_text:canonical_source_version::text, canonical_reservation_id')
       .eq('account_id', input.accountId)
       .eq('pms_integration_id', input.integrationId)
       .eq('external_reservation_id', input.externalReservationId)
@@ -523,6 +547,8 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
           id: data.id as string,
           externalUpdatedAt: data.external_updated_at as string | null,
           contactId: data.contact_id as string | null,
+          canonicalSourceVersion: data.canonical_version_text as string | null,
+          canonicalReservationId: data.canonical_reservation_id as string | null,
         } satisfies PmsReservationRecord)
       : null;
   }
@@ -536,15 +562,8 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
     syncedAt: string;
     existing: PmsReservationRecord | null;
   }): Promise<{ id: string; skippedStale: boolean }> {
-    const incoming = incomingTimestamp(input.reservation.updatedAt);
-    const stored = incomingTimestamp(input.existing?.externalUpdatedAt ?? null);
-    if (
-      input.reservation.sourceType !== 'pms_reservations' &&
-      input.existing &&
-      stored !== null &&
-      (incoming === null || stored > incoming)
-    ) {
-      return { id: input.existing.id, skippedStale: true };
+    if (isStaleReservationSnapshot(input.reservation, input.existing) && input.existing) {
+      return { id: input.existing.canonicalReservationId ?? input.existing.id, skippedStale: true };
     }
     const row = {
       account_id: input.accountId,
@@ -605,7 +624,9 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
         .update(row)
         .eq('id', input.existing.id)
         .eq('account_id', input.accountId)
-        .eq('pms_integration_id', input.integrationId);
+        .eq('pms_integration_id', input.integrationId)
+        .is('canonical_reservation_id', null)
+        .is('canonical_source_version', null);
       if (input.existing.externalUpdatedAt === null) {
         updateQuery = updateQuery.is('external_updated_at', null);
       } else {

@@ -275,6 +275,25 @@ export async function syncPmsReservation(
     integrationId: input.integration.integrationId,
     externalReservationId: input.reservation.externalId,
   });
+  // Reject stale legacy snapshots before resolving or enriching contacts.
+  // The persistence-layer CAS remains necessary for concurrent writers.
+  // Canonical projections use their separate source-version RPC guard.
+  const incoming = incomingTimestamp(input.reservation.updatedAt);
+  const stored = incomingTimestamp(existing?.externalUpdatedAt ?? null);
+  if (
+    input.reservation.sourceType !== 'pms_reservations' &&
+    existing &&
+    stored !== null &&
+    (incoming === null || stored > incoming)
+  ) {
+    return {
+      reservationId: existing.id,
+      contactId: existing.contactId ?? null,
+      contactCreated: false,
+      externalGuestMapped: false,
+      skippedStale: true,
+    };
+  }
   const contact =
     input.reservation.sourceType === 'pms_reservations' &&
     input.reservation.guestResolution !== 'resolved'

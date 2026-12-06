@@ -69,3 +69,14 @@ jobs:
       # just the absence of an error.
       - name: Verify the resulting schema
         run: supabase db query --local --file supabase/ci/verify-schema.sql
+
+      # Review scripts are intentionally not auto-deployed migrations. Validate
+      # them against the clean isolated schema before any operator rollout.
+      - name: Apply phase 22 review SQL locally
+        run: |
+          supabase db query --local --file supabase/review/phase22_guest_alias_and_event_guard.sql
+          supabase db query --local --file supabase/review/phase22_atomic_canonical_projection.sql
+          supabase db query --local --file supabase/review/phase22_contact_retirement_and_dispatch_guard.sql
+
+      - name: Run phase 22 synthetic database regression
+        run: supabase db query --local --file supabase/tests/phase22_identity_regression.sql

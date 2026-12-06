@@ -72,9 +72,9 @@ BEGIN
       PERFORM public.crm_register_pms_guest_aliases(v_row.account_id,v_row.pms_integration_id,
         v_row.pms_property_id,v_row.external_guest_id,p_retired_guest_ids);
     END IF;
-    IF EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases a
+    IF EXISTS(SELECT 1 FROM public.pms_contact_external_identities a
       WHERE a.account_id=v_row.account_id AND a.pms_integration_id=v_row.pms_integration_id
-      AND a.retired_guest_id=v_row.external_guest_id)
+      AND a.external_guest_id=v_row.external_guest_id AND a.canonical_external_guest_id IS NOT NULL)
     THEN RAISE EXCEPTION 'Retired guest snapshot must be refreshed'; END IF;
 
     SELECT i.contact_id INTO v_contact FROM public.pms_contact_external_identities i
@@ -127,6 +127,10 @@ BEGIN
     -- Existing mapped CRM contacts are deliberately not enriched from reservation
     -- snapshots. Versioned guest sync owns contact field updates and explicit clears.
     v_mapped:=v_contact IS NOT NULL AND v_row.external_guest_id IS NOT NULL;
+    IF v_mapped AND cardinality(p_retired_guest_ids)>0 THEN
+      PERFORM public.crm_register_pms_guest_aliases(v_row.account_id,v_row.pms_integration_id,
+        v_row.pms_property_id,v_row.external_guest_id,p_retired_guest_ids);
+    END IF;
   END IF;
   v_saved:=public.crm_save_canonical_projection_v2(
     p_row||jsonb_build_object('contact_id',v_contact),p_source_version);

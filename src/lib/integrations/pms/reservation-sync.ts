@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { resolveAuditUserId } from '@/lib/api/v1/contacts';
-import { isValidE164, normalizePhone } from '@/lib/whatsapp/phone-utils';
+import { normalizePhone, parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
 
 import type { PmsIntegrationContext, PmsReservation } from './provider';
 
@@ -40,6 +40,7 @@ export interface PmsReservationRecord {
 export interface PmsReservationSyncStore {
   reconcileCanonicalIdentity?(input: PmsReservationSyncInput): Promise<void>;
   registerGuestAliases?(input: PmsReservationSyncInput): Promise<void>;
+  syncCanonicalReservation?(input: PmsReservationSyncInput): Promise<PmsReservationSyncResult>;
   findGuestMapping(input: {
     integrationId: string;
     externalGuestId: string;
@@ -181,8 +182,7 @@ async function resolveContact(
   store: PmsReservationSyncStore
 ): Promise<{ contactId: string | null; created: boolean; mapped: boolean }> {
   const externalGuestId = input.reservation.guest.externalId?.trim() || null;
-  const normalizedPhone = normalizePhone(input.reservation.guest.phone ?? '');
-  const validPhone = isValidE164(normalizedPhone) ? normalizedPhone : null;
+  const validPhone = parseInternationalPhone(input.reservation.guest.phone);
   const email = normalizedEmail(input.reservation.guest.email);
   const safeEmail = shouldEnrichEmail(email) ? email : null;
   if (externalGuestId) {
@@ -295,6 +295,12 @@ export async function syncPmsReservation(
     throw new PmsReservationSyncError('PMS provider is required.');
   }
 
+  // Production canonical writes use a single RPC transaction for alias registration,
+  // contact selection and versioned projection. The split path remains only for
+  // legacy providers and injected stores.
+  if (input.reservation.sourceType === 'pms_reservations' && store.syncCanonicalReservation)
+    return store.syncCanonicalReservation(input);
+
   const lookup = () => store.findReservation({
     accountId: input.accountId,
     integrationId: input.integration.integrationId,
@@ -370,12 +376,92 @@ export async function syncPmsReservation(
   };
 }
 
+function buildProjectionRow(input: Parameters<PmsReservationSyncStore['saveReservation']>[0]) {
+  return {
+  account_id: input.accountId,
+  pms_integration_id: input.integrationId,
+  pms_property_id: input.propertyId,
+  contact_id: input.contactId,
+  external_reservation_id: input.reservation.externalId,
+  external_guest_id: input.reservation.guest.externalId,
+  external_listing_id: input.reservation.externalListingId || null,
+  reservation_code: input.reservation.reservationCode,
+  status: input.reservation.status,
+  provider_status: input.reservation.providerStatus,
+  check_in: input.reservation.checkIn,
+  check_out: input.reservation.checkOut,
+  adults: input.reservation.occupancy.adults,
+  children: input.reservation.occupancy.children,
+  infants: input.reservation.occupancy.infants,
+  pets: input.reservation.occupancy.pets,
+  occupancy_total: input.reservation.occupancy.total,
+  channel_code: input.reservation.channel.code,
+  channel_name: input.reservation.channel.name,
+  total_amount: input.reservation.financial.totalAmount,
+  paid_amount: input.reservation.financial.paidAmount,
+  balance_due: input.reservation.financial.balanceDue,
+  currency: input.reservation.financial.currency,
+  payment_status: input.reservation.financial.paymentStatus,
+  external_created_at: input.reservation.createdAt,
+  external_updated_at: input.reservation.updatedAt,
+  last_synced_at: input.syncedAt,
+  metadata: {
+    source_type: input.reservation.sourceType,
+    ...(input.reservation.sourceType === 'pms_reservations'
+      ? {
+          guest_resolution:
+            input.reservation.guestResolution ?? 'unresolved',
+        }
+      : {}),
+  },
+};
+}
+
 function isUniqueViolation(error: { code?: string } | null): boolean {
   return error?.code === '23505';
 }
 
 export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore {
   constructor(private readonly admin: SupabaseClient = supabaseAdmin()) {}
+
+  async syncCanonicalReservation(input: PmsReservationSyncInput): Promise<PmsReservationSyncResult> {
+    const reservation = input.reservation;
+    if (!reservation.canonicalAliases?.length || canonicalVersion(reservation.sourceVersion) === null)
+      throw new PmsReservationSyncError('Canonical identity or source version missing.');
+    const email = normalizedEmail(reservation.guest.email);
+    const phone = parseInternationalPhone(reservation.guest.phone);
+    const row = buildProjectionRow({
+      accountId: input.accountId,
+      integrationId: input.integration.integrationId,
+      propertyId: input.property.id,
+      reservation,
+      contactId: null,
+      syncedAt: new Date().toISOString(),
+      existing: null,
+    });
+    const { data, error } = await this.admin.rpc('crm_sync_canonical_projection_v3', {
+      p_row: row,
+      p_source_version: reservation.sourceVersion,
+      p_child_ids: reservation.canonicalAliases,
+      p_retired_guest_ids: reservation.retiredGuestIds ?? [],
+      p_name: safeName(reservation.guest.fullName),
+      p_email: shouldEnrichEmail(email) ? email : null,
+      p_phone: phone ? '+' + phone : null,
+    });
+    if (error || typeof data?.id !== 'string' ||
+        typeof data?.skippedStale !== 'boolean' ||
+        typeof data?.contactCreated !== 'boolean' ||
+        typeof data?.externalGuestMapped !== 'boolean' ||
+        !(data.contactId === null || typeof data.contactId === 'string'))
+      throw new PmsReservationSyncError('Atomic canonical projection failed.');
+    return {
+      reservationId: data.id,
+      contactId: data.contactId,
+      contactCreated: data.contactCreated,
+      externalGuestMapped: data.externalGuestMapped,
+      skippedStale: data.skippedStale,
+    };
+  }
 
   async reconcileCanonicalIdentity(input: PmsReservationSyncInput) {
     const aliases = input.reservation.canonicalAliases;
@@ -609,44 +695,7 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
     if (isStaleReservationSnapshot(input.reservation, input.existing) && input.existing) {
       return { id: input.existing.canonicalReservationId ?? input.existing.id, skippedStale: true };
     }
-    const row = {
-      account_id: input.accountId,
-      pms_integration_id: input.integrationId,
-      pms_property_id: input.propertyId,
-      contact_id: input.contactId,
-      external_reservation_id: input.reservation.externalId,
-      external_guest_id: input.reservation.guest.externalId,
-      external_listing_id: input.reservation.externalListingId || null,
-      reservation_code: input.reservation.reservationCode,
-      status: input.reservation.status,
-      provider_status: input.reservation.providerStatus,
-      check_in: input.reservation.checkIn,
-      check_out: input.reservation.checkOut,
-      adults: input.reservation.occupancy.adults,
-      children: input.reservation.occupancy.children,
-      infants: input.reservation.occupancy.infants,
-      pets: input.reservation.occupancy.pets,
-      occupancy_total: input.reservation.occupancy.total,
-      channel_code: input.reservation.channel.code,
-      channel_name: input.reservation.channel.name,
-      total_amount: input.reservation.financial.totalAmount,
-      paid_amount: input.reservation.financial.paidAmount,
-      balance_due: input.reservation.financial.balanceDue,
-      currency: input.reservation.financial.currency,
-      payment_status: input.reservation.financial.paymentStatus,
-      external_created_at: input.reservation.createdAt,
-      external_updated_at: input.reservation.updatedAt,
-      last_synced_at: input.syncedAt,
-      metadata: {
-        source_type: input.reservation.sourceType,
-        ...(input.reservation.sourceType === 'pms_reservations'
-          ? {
-              guest_resolution:
-                input.reservation.guestResolution ?? 'unresolved',
-            }
-          : {}),
-      },
-    };
+    const row = buildProjectionRow(input);
     if (input.reservation.sourceType === 'pms_reservations') {
       if (!input.reservation.sourceVersion)
         throw new PmsReservationSyncError('Canonical source version missing.');

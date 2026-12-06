@@ -20,6 +20,7 @@ export interface PmsReservation {
   externalId: string;
   sourceVersion?: string;
   canonicalAliases?: string[];
+  retiredGuestIds?: string[];
   guestResolution?: 'resolved' | 'unresolved';
   sourceType: string;
   externalPropertyId: string;

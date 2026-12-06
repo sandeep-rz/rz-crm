@@ -186,7 +186,7 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
     }
   ): Promise<boolean> {
     const { data, error } = await this.admin.rpc(
-      'sync_mapped_pms_guest_contact',
+      'sync_mapped_pms_guest_contact_v2',
       {
         p_account_id: input.accountId,
         p_integration_id: input.integration.integrationId,
@@ -198,9 +198,10 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
         p_phone: input.phone,
       }
     );
-    if (error?.code === 'P0001' && error.message === 'PMS_GUEST_PHONE_CONFLICT')
+    if (!error && data === 'phone_conflict')
       throw new PmsGuestSyncError('Phone belongs to another CRM contact.', 'phone_conflict');
     if (error) throw new PmsGuestSyncError('Mapped CRM contact update failed.');
-    return data === true;
+    if (data !== 'updated' && data !== 'unmapped') throw new PmsGuestSyncError('Unexpected guest sync outcome.');
+    return data === 'updated';
   }
 }

@@ -9,7 +9,7 @@ import {
   type PmsProvider,
 } from './provider';
 import { createPmsProvider } from './registry';
-import { syncPmsGuestContact, PmsGuestSyncError } from './guest-sync';
+import { syncPmsGuestContact, applyPmsGuestDelta, PmsGuestSyncError } from './guest-sync';
 import {
   PmsReservationSyncError,
   SupabasePmsReservationSyncStore,
@@ -30,6 +30,8 @@ export interface ReconciliationCheckpoint {
   watermark?: string;
   reservationsDone: boolean;
   guestIds?: string[];
+  guestDelta?: { cursor: string | null; since: string | null; watermark?: string; done: boolean; seen: string[] };
+  transientFailures?: number;
   guestOffset: number;
   startedAt: string;
   reservationsProcessed: number;
@@ -46,6 +48,7 @@ export interface PmsReconciliationClaim {
   accountId: string;
   externalPropertyId: string;
   lastReconciledAt: string | null;
+  lastGuestReconciledAt?: string | null;
   integration: PmsIntegrationContext;
   processingStartedAt: string;
   attemptCount: number;
@@ -69,7 +72,8 @@ export interface PmsReconciliationStore {
   markCompleted(
     claim: PmsReconciliationClaim,
     completedAt: string,
-    syncWatermark?: string
+    syncWatermark?: string,
+    guestWatermark?: string
   ): Promise<void>;
 
   markFailed(
@@ -124,6 +128,7 @@ export class SupabasePmsGuestRecoveryStore implements PmsGuestRecoveryStore {
 export interface PmsReconciliationDependencies {
   guestRecoveryStore?: PmsGuestRecoveryStore;
   syncGuest?: typeof syncPmsGuestContact;
+  applyGuestDelta?: typeof applyPmsGuestDelta;
   store?: PmsReconciliationStore;
   reservationStore?: PmsReservationSyncStore;
   createProvider?: (provider: string) => PmsProvider;
@@ -307,6 +312,7 @@ export async function reconcilePmsProperty(
 
       await store.saveCheckpoint(claim, checkpoint, false);
 
+      checkpoint.transientFailures = 0;
       pages++;
 
       if (
@@ -317,6 +323,41 @@ export async function reconcilePmsProperty(
       }
     }
 
+    if (provider.listGuests) {
+      const delta = checkpoint.guestDelta ??= {
+        cursor: null, since: claim.lastGuestReconciledAt ?? null, done: false, seen: [],
+      };
+      if (!delta.done) {
+        const page = await provider.listGuests({
+          integration: claim.integration, externalPropertyId: claim.externalPropertyId,
+          updatedSince: delta.since, cursor: delta.cursor, limit: 10,
+        });
+        if (!Number.isFinite(Date.parse(page.syncWatermark)) ||
+            (delta.watermark && delta.watermark !== page.syncWatermark) ||
+            (page.hasMore && (!page.nextCursor || delta.seen.includes(page.nextCursor))))
+          throw new Error('Guest pagination did not advance safely.');
+        for (const guest of page.items) {
+          try {
+            await (dependencies.applyGuestDelta ?? applyPmsGuestDelta)({
+              accountId: claim.accountId, integration: claim.integration,
+              propertyId: claim.propertyId, externalPropertyId: claim.externalPropertyId,
+              externalGuestId: guest.externalId, occurredAt: guest.updatedAt,
+            }, guest);
+          } catch (error) {
+            // The RPC persists the conflict before returning it; leave the contact blocked.
+            if (!(error instanceof PmsGuestSyncError && error.code === 'phone_conflict')) throw error;
+          }
+          guestsChecked++;
+        }
+        delta.watermark = page.syncWatermark;
+        delta.done = !page.hasMore;
+        delta.cursor = page.nextCursor;
+        if (page.nextCursor) delta.seen.push(page.nextCursor);
+        checkpoint.transientFailures = 0;
+        await store.saveCheckpoint(claim, checkpoint, false);
+        if (!delta.done) return await yieldSlice();
+      }
+    } else {
     // Rotate through existing mapped PMS guests;
     // no directory-only guests.
     // Use the start-of-run timestamp as a conservative
@@ -381,7 +422,9 @@ export async function reconcilePmsProperty(
       }
     }
 
-    await store.markCompleted(claim, now().toISOString(), checkpoint.watermark);
+    }
+
+    await store.markCompleted(claim, now().toISOString(), checkpoint.watermark, checkpoint.guestDelta?.watermark);
 
     return {
       propertyId: claim.propertyId,
@@ -393,10 +436,15 @@ export async function reconcilePmsProperty(
     const failedAt = now();
 
     try {
+      const transient = error instanceof PmsProviderError && ['timeout','upstream_temporary','rate_limited'].includes(error.code);
+      if (transient) {
+        checkpoint.transientFailures = (checkpoint.transientFailures ?? 0) + 1;
+        await store.saveCheckpoint(claim, checkpoint, false);
+      }
       await store.markFailed(claim, {
         error: safeFailure(error),
         nextAttemptAt: new Date(
-          failedAt.getTime() + PMS_RECONCILIATION_INTERVAL_MS
+          failedAt.getTime() + (transient ? Math.min(60, 5 * 2 ** Math.min(4, (checkpoint.transientFailures ?? 1) - 1)) * 60_000 : PMS_RECONCILIATION_INTERVAL_MS)
         ).toISOString(),
       });
     } catch {
@@ -508,7 +556,7 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
     const { data: properties, error: propertyError } = await this.admin
       .from('pms_properties')
       .select(
-        'id, last_reconciled_at, reconciliation_checkpoint, initial_sync_source_watermark, metadata'
+        'id, last_reconciled_at, reconciliation_checkpoint, initial_sync_source_watermark, last_guest_reconciled_at, metadata'
       )
       .in(
         'id',
@@ -541,6 +589,7 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
           : (watermarks.get(row.property_id as string)
               ?.initial_sync_source_watermark ?? null)),
 
+      lastGuestReconciledAt: watermarks.get(row.property_id as string)?.last_guest_reconciled_at ?? null,
       checkpoint: watermarks.get(row.property_id as string)
         ?.reconciliation_checkpoint as ReconciliationCheckpoint | null,
 
@@ -596,13 +645,15 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
   async markCompleted(
     claim: PmsReconciliationClaim,
     completedAt: string,
-    syncWatermark?: string
+    syncWatermark?: string,
+    guestWatermark?: string
   ): Promise<void> {
     const { data, error } = await this.admin
       .from('pms_properties')
       .update({
         reconciliation_status: 'completed',
         reconciliation_checkpoint: null,
+        ...(guestWatermark ? { last_guest_reconciled_at: guestWatermark } : {}),
         reconciliation_started_at: null,
 
         last_reconciled_at:

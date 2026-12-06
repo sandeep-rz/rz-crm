@@ -682,6 +682,23 @@ describe('periodic PMS reservation reconciliation', () => {
     }
   });
 
+  it('rejects an invalid reservation page before writing any projection', async () => {
+    const state = new MemoryReconciliationStore(
+      {},
+      { ...claim, attemptCount: 0 }
+    );
+    const projections = new MemoryReservationStore();
+    const result = await runPmsReservationReconciliationWorker(
+      workerDependencies(state, projections, provider([
+        { items: [reservation('invalid-page')], nextCursor: null, hasMore: true },
+      ]))
+    );
+    expect(result.failed).toBe(1);
+    expect(result.reservationsProcessed).toBe(0);
+    expect(projections.reservations).toHaveLength(0);
+    expect(state.rows[0].lastReconciledAt).toBeNull();
+  });
+
   it('does not claim disconnected integrations or inactive properties', async () => {
     for (const row of [{ connected: false }, { active: false }]) {
       const state = new MemoryReconciliationStore(row, {

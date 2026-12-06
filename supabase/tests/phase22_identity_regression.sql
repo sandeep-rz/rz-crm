@@ -8,7 +8,6 @@ DECLARE
   parent text:=gen_random_uuid()::text; parent2 text:=gen_random_uuid()::text;
   old_contact uuid:=gen_random_uuid(); blank_contact uuid:=gen_random_uuid();
   row_data jsonb; result jsonb; n integer; before_count integer; caught boolean;
-  source_at timestamptz; target_at timestamptz;
 BEGIN
   INSERT INTO auth.users(id,email,raw_user_meta_data)
   VALUES(u,'phase22-'||u||'@example.org','{"full_name":"Synthetic CI account"}');
@@ -32,8 +31,8 @@ BEGIN
     'Synthetic Guest',NULL,'+12025550123');
   IF result->>'contactId' IS DISTINCT FROM old_contact::text OR result->>'contactCreated'<>'false'
     OR result->>'skippedStale'<>'false' THEN RAISE EXCEPTION 'Canonical alias reuse failed'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.pms_guest_identity_aliases WHERE pms_integration_id=i
-    AND retired_guest_id=old_guest AND canonical_guest_id=new_guest) THEN RAISE EXCEPTION 'Alias not registered'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.pms_contact_external_identities WHERE pms_integration_id=i
+    AND external_guest_id=old_guest AND canonical_external_guest_id=new_guest) THEN RAISE EXCEPTION 'Alias not registered'; END IF;
 
   SELECT count(*) INTO before_count FROM public.contacts WHERE account_id=a;
   result:=public.crm_sync_canonical_projection_v3(row_data||jsonb_build_object('external_guest_id',gen_random_uuid()::text),
@@ -61,24 +60,19 @@ BEGIN
      OR (SELECT phone FROM public.contacts WHERE id=old_contact)<>'+12025550123'
   THEN RAISE EXCEPTION 'Older shared-contact event overwrote latest data'; END IF;
 
-  UPDATE public.contacts SET name='Latest' WHERE id=blank_contact;
-  SELECT updated_at INTO source_at FROM public.contacts WHERE id=blank_contact;
-  SELECT updated_at INTO target_at FROM public.contacts WHERE id=old_contact;
-  PERFORM public.crm_retire_reviewed_contact(a,blank_contact,old_contact,source_at,target_at,'Synthetic reviewed duplicate');
-  IF NOT EXISTS(SELECT 1 FROM public.contacts WHERE id=blank_contact)
-    OR NOT EXISTS(SELECT 1 FROM public.pms_retired_contacts WHERE retired_contact_id=blank_contact AND canonical_contact_id=old_contact)
-  THEN RAISE EXCEPTION 'Retirement history not preserved'; END IF;
   caught:=false;
   BEGIN
-    INSERT INTO public.pms_contact_external_identities(account_id,pms_integration_id,contact_id,external_guest_id)
-    VALUES(a,i,blank_contact,gen_random_uuid()::text);
+    UPDATE public.pms_contact_external_identities SET canonical_external_guest_id=NULL
+    WHERE pms_integration_id=i AND external_guest_id=old_guest;
   EXCEPTION WHEN raise_exception THEN caught:=true;
   END;
-  IF NOT caught THEN RAISE EXCEPTION 'Retired contact relink accepted'; END IF;
+  IF NOT caught THEN RAISE EXCEPTION 'Retired identity reactivation accepted'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.contacts WHERE id=blank_contact)
+  THEN RAISE EXCEPTION 'Existing contact deleted'; END IF;
   IF EXISTS(SELECT 1 FROM public.automation_trigger_jobs WHERE account_id=a)
   THEN RAISE EXCEPTION 'Identity repair created an automation job'; END IF;
   IF has_function_privilege('authenticated','public.crm_sync_canonical_projection_v3(jsonb,bigint,text[],text[],text,text,text)','EXECUTE')
-    OR has_table_privilege('anon','public.pms_guest_identity_aliases','SELECT') THEN RAISE EXCEPTION 'Service boundary failed'; END IF;
+    OR has_function_privilege('authenticated','public.crm_register_pms_guest_aliases(uuid,uuid,uuid,text,text[])','EXECUTE') THEN RAISE EXCEPTION 'Service boundary failed'; END IF;
 END;
 $test$;
 ROLLBACK;

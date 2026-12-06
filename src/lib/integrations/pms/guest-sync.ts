@@ -215,3 +215,56 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
     return data === 'updated';
   }
 }
+
+/**
+ * Trusted operator workflow only. The caller must independently verify that
+ * both CRM contacts represent the same person and authorize the remap.
+ * Re-fetch the canonical PMS snapshot before calling the atomic SQL guard.
+ * Never expose this helper directly as a public route.
+ */
+export async function resolveVerifiedPmsGuestConflict(
+  input: GuestSyncContext & {
+    expectedContactId: string;
+    targetContactId: string;
+    expectedSourceAt: string;
+    verifiedPhone: string;
+  },
+  provider: PmsProvider,
+  admin: SupabaseClient = supabaseAdmin()
+): Promise<number> {
+  if (input.accountId !== input.integration.accountId ||
+      !input.expectedContactId || !input.targetContactId ||
+      input.expectedContactId === input.targetContactId ||
+      !Number.isFinite(Date.parse(input.expectedSourceAt)) ||
+      !/^\+[1-9][0-9]{7,14}$/.test(input.verifiedPhone) ||
+      !provider.getGuest) {
+    throw new PmsGuestSyncError('Invalid verified conflict resolution.', 'invalid_guest');
+  }
+  const linked = await new SupabaseGuestSyncStore(admin).findLinkedReservation(input);
+  if (!linked || !['pms_reservations', 'pms_bookings'].includes(linked.sourceType))
+    throw new PmsGuestSyncError('Guest mapping unavailable.', 'guest_mismatch');
+  const guest = await provider.getGuest({
+    integration: input.integration,
+    externalPropertyId: input.externalPropertyId,
+    externalGuestId: input.externalGuestId,
+  });
+  const normalized = parseInternationalPhone(guest.phone);
+  if (guest.externalId !== input.externalGuestId ||
+      guest.externalPropertyId !== input.externalPropertyId ||
+      !guest.updatedAt || guest.updatedAt !== input.expectedSourceAt ||
+      guest.clearedFields.includes('phone') || !normalized ||
+      '+' + normalized !== input.verifiedPhone)
+    throw new PmsGuestSyncError('Canonical guest conflict changed.', 'guest_mismatch');
+  const { data, error } = await admin.rpc('resolve_pms_guest_phone_conflict', {
+    p_account_id: input.accountId,
+    p_integration_id: input.integration.integrationId,
+    p_external_guest_id: input.externalGuestId,
+    p_expected_contact_id: input.expectedContactId,
+    p_target_contact_id: input.targetContactId,
+    p_expected_source_at: input.expectedSourceAt,
+    p_verified_phone: input.verifiedPhone,
+  });
+  if (error || typeof data !== 'number' || !Number.isInteger(data) || data < 1)
+    throw new PmsGuestSyncError('Verified guest conflict resolution failed.');
+  return data;
+}

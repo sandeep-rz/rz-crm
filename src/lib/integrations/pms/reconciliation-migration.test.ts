@@ -60,3 +60,28 @@ describe('incremental guest migration security invariants', () => {
     expect(sql).toContain('FROM PUBLIC,anon,authenticated');
   });
 });
+
+describe('verified guest remapping migration safeguards', () => {
+  const sql = readFileSync(join(process.cwd(), 'supabase/migrations/98_incremental_guest_recovery.sql'), 'utf8');
+  const recovery = sql.slice(sql.indexOf('CREATE FUNCTION public.resolve_pms_guest_phone_conflict'));
+  it('uses complete function delimiters and anchored phone validation', () => {
+    expect(recovery).toContain("AS $$");
+    expect(recovery).toContain("$$;");
+    expect(recovery).toContain("{7,14}$'");
+  });
+  it('requires unchanged identity, source version and phone ownership', () => {
+    expect(recovery).toContain('v_identity.contact_id IS DISTINCT FROM p_expected_contact_id');
+    expect(recovery).toContain('v_identity.last_guest_source_at IS DISTINCT FROM p_expected_source_at');
+    expect(recovery).toContain('v_identity.phone_conflict_contact_id IS DISTINCT FROM p_target_contact_id');
+    expect(recovery).toContain('Contact phone ownership changed');
+    expect(recovery).toContain('Reservation mapping changed');
+  });
+  it('does not replay completed, running, expired or unsafe continuations', () => {
+    expect(recovery).toContain("a.status='running'");
+    expect(recovery).toContain("a.status='blocked_contact'");
+    expect(recovery).toContain('a.contact_recovery_expires_at>clock_timestamp()');
+    expect(recovery).toContain("'__retry_safety'");
+    expect(recovery).not.toMatch(/DELETE\s+FROM/i);
+    expect(recovery).toContain('TO service_role');
+  });
+});

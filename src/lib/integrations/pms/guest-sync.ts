@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
-import type { PmsIntegrationContext, PmsProvider } from './provider';
+import type { PmsIntegrationContext, PmsProvider, PmsGuestDelta } from './provider';
 
 export interface GuestSyncContext {
   accountId: string;
@@ -35,7 +35,7 @@ export class PmsGuestSyncError extends Error {
   constructor(
     message: string,
     public readonly code:
-      'invalid_guest' | 'guest_mismatch' | 'storage_error' = 'storage_error'
+      'invalid_guest' | 'guest_mismatch' | 'storage_error' | 'phone_conflict' = 'storage_error'
   ) {
     super(message);
     this.name = 'PmsGuestSyncError';
@@ -126,6 +126,29 @@ export async function syncPmsGuestContact(
   return updated ? 'updated' : 'unmapped';
 }
 
+// Apply an already fetched, property-scoped source snapshot without a second HTTP request.
+export async function applyPmsGuestDelta(
+  input: GuestSyncContext,
+  guest: PmsGuestDelta,
+  store: GuestSyncStore = new SupabaseGuestSyncStore()
+): Promise<'updated' | 'unmapped'> {
+  if (input.accountId !== input.integration.accountId ||
+      guest.externalId !== input.externalGuestId ||
+      guest.externalPropertyId !== input.externalPropertyId ||
+      !Number.isFinite(Date.parse(guest.updatedAt)))
+    throw new PmsGuestSyncError('Guest delta scope mismatch.', 'guest_mismatch');
+  const linked = await store.findLinkedReservation(input);
+  if (!linked || !['pms_reservations', 'pms_bookings'].includes(linked.sourceType)) return 'unmapped';
+  const normalized = parseInternationalPhone(guest.phone);
+  const updated = await store.updateMappedContact({
+    ...input, occurredAt: guest.updatedAt,
+    name: guest.clearedFields.includes('name') ? null : guest.fullName,
+    email: guest.clearedFields.includes('email') ? null : guest.email,
+    phone: guest.clearedFields.includes('phone') ? '' : normalized ? '+' + normalized : null,
+  });
+  return updated ? 'updated' : 'unmapped';
+}
+
 export class SupabaseGuestSyncStore implements GuestSyncStore {
   constructor(private readonly admin: SupabaseClient = supabaseAdmin()) {}
 
@@ -175,6 +198,8 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
         p_phone: input.phone,
       }
     );
+    if (error?.code === 'P0001' && error.message === 'PMS_GUEST_PHONE_CONFLICT')
+      throw new PmsGuestSyncError('Phone belongs to another CRM contact.', 'phone_conflict');
     if (error) throw new PmsGuestSyncError('Mapped CRM contact update failed.');
     return data === true;
   }

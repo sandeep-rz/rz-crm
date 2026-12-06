@@ -1,3 +1,4 @@
+
 import { schedulePmsAutomationsAfterSync } from '@/lib/automations/pms-scheduler';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -9,7 +10,10 @@ import {
   type PmsProvider,
 } from './provider';
 import { createPmsProvider } from './registry';
-import { syncPmsGuestContact, PmsGuestSyncError } from './guest-sync';
+import {
+  syncPmsGuestContact,
+  PmsGuestSyncError,
+} from './guest-sync';
 import {
   PmsReservationSyncError,
   SupabasePmsReservationSyncStore,
@@ -19,6 +23,7 @@ import {
 
 export const PMS_RECONCILIATION_BATCH_SIZE = 1;
 export const PMS_RECONCILIATION_PAGE_SIZE = 10;
+
 const SLICE_BUDGET_MS = 20_000;
 const GUEST_SLICE_SIZE = 5;
 
@@ -33,8 +38,13 @@ export interface ReconciliationCheckpoint {
   startedAt: string;
   reservationsProcessed: number;
 }
-export const PMS_RECONCILIATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
-export const PMS_RECONCILIATION_STALE_MS = 15 * 60 * 1000;
+
+export const PMS_RECONCILIATION_INTERVAL_MS =
+  6 * 60 * 60 * 1000;
+
+export const PMS_RECONCILIATION_STALE_MS =
+  15 * 60 * 1000;
+
 export const PMS_GUEST_RECOVERY_BATCH_SIZE = 100;
 
 export interface PmsReconciliationClaim {
@@ -55,15 +65,25 @@ export interface PmsReconciliationStore {
     dueBefore: string;
     staleBefore: string;
   }): Promise<PmsReconciliationClaim[]>;
-  saveCheckpoint(claim: PmsReconciliationClaim, checkpoint: ReconciliationCheckpoint, release: boolean): Promise<void>;
+
+  saveCheckpoint(
+    claim: PmsReconciliationClaim,
+    checkpoint: ReconciliationCheckpoint,
+    release: boolean
+  ): Promise<void>;
+
   markCompleted(
     claim: PmsReconciliationClaim,
     completedAt: string,
     syncWatermark?: string
   ): Promise<void>;
+
   markFailed(
     claim: PmsReconciliationClaim,
-    input: { error: string; nextAttemptAt: string }
+    input: {
+      error: string;
+      nextAttemptAt: string;
+    }
   ): Promise<void>;
 }
 
@@ -72,23 +92,44 @@ export interface PmsGuestRecoveryCandidate {
 }
 
 export interface PmsGuestRecoveryStore {
-  listCandidates(claim: PmsReconciliationClaim, limit: number): Promise<PmsGuestRecoveryCandidate[]>;
+  listCandidates(
+    claim: PmsReconciliationClaim,
+    limit: number
+  ): Promise<PmsGuestRecoveryCandidate[]>;
 }
 
-export class SupabasePmsGuestRecoveryStore implements PmsGuestRecoveryStore {
-  constructor(private readonly admin: SupabaseClient = supabaseAdmin()) {}
+export class SupabasePmsGuestRecoveryStore
+  implements PmsGuestRecoveryStore
+{
+  constructor(
+    private readonly admin: SupabaseClient = supabaseAdmin()
+  ) {}
 
-  async listCandidates(claim: PmsReconciliationClaim, limit: number) {
-    const { data, error } = await this.admin.rpc('list_pms_reconciliation_guest_candidates', {
-      p_account_id: claim.accountId,
-      p_integration_id: claim.integration.integrationId,
-      p_property_id: claim.propertyId,
-      p_limit: limit,
-    });
-    if (error) throw new PmsGuestSyncError('Guest reconciliation candidates query failed.');
-    return (data ?? []).map((row: { external_guest_id: string }) => ({
-      externalGuestId: row.external_guest_id,
-    }));
+  async listCandidates(
+    claim: PmsReconciliationClaim,
+    limit: number
+  ): Promise<PmsGuestRecoveryCandidate[]> {
+    const { data, error } = await this.admin.rpc(
+      'list_pms_reconciliation_guest_candidates',
+      {
+        p_account_id: claim.accountId,
+        p_integration_id: claim.integration.integrationId,
+        p_property_id: claim.propertyId,
+        p_limit: limit,
+      }
+    );
+
+    if (error) {
+      throw new PmsGuestSyncError(
+        'Guest reconciliation candidates query failed.'
+      );
+    }
+
+    return (data ?? []).map(
+      (row: { external_guest_id: string }) => ({
+        externalGuestId: row.external_guest_id,
+      })
+    );
   }
 }
 
@@ -128,20 +169,32 @@ class PmsReconciliationStoreError extends Error {
 
 function safeFailure(error: unknown): string {
   if (error instanceof PmsProviderError) {
-    return `provider_${error.code}${error.diagnostics?.httpStatus ? `_http_${error.diagnostics.httpStatus}` : ''}: PMS reservation listing failed.`;
+    return `provider_${error.code}${
+      error.diagnostics?.httpStatus
+        ? `_http_${error.diagnostics.httpStatus}`
+        : ''
+    }: PMS reservation listing failed.`;
   }
+
   if (error instanceof PmsGuestSyncError) {
     return 'CRM mapped guest reconciliation failed.';
   }
+
   if (error instanceof PmsReservationSyncError) {
     return 'CRM reservation synchronization failed.';
   }
+
   if (error instanceof PmsReconciliationStoreError) {
     return 'PMS reconciliation state update failed.';
   }
-  if (error instanceof Error && /pagination/i.test(error.message)) {
+
+  if (
+    error instanceof Error &&
+    /pagination/i.test(error.message)
+  ) {
     return 'PMS reservation pagination did not advance safely.';
   }
+
   return 'PMS reservation reconciliation failed.';
 }
 
@@ -149,27 +202,61 @@ export async function reconcilePmsProperty(
   claim: PmsReconciliationClaim,
   dependencies: PmsReconciliationDependencies = {}
 ): Promise<PmsPropertyReconciliationResult> {
-  const store = dependencies.store ?? new SupabasePmsReconciliationStore();
+  const store =
+    dependencies.store ??
+    new SupabasePmsReconciliationStore();
+
   const reservationStore =
-    dependencies.reservationStore ?? new SupabasePmsReservationSyncStore();
+    dependencies.reservationStore ??
+    new SupabasePmsReservationSyncStore();
+
   const now = dependencies.now ?? (() => new Date());
+
   let reservationsProcessed = 0;
   let guestsChecked = 0;
-  const checkpoint: ReconciliationCheckpoint = claim.checkpoint ? structuredClone(claim.checkpoint) : {
-    cursor: null, updatedSince: claim.lastReconciledAt, seenCursors: [], reservationsDone: false, guestOffset: 0,
-    startedAt: claim.processingStartedAt, reservationsProcessed: 0,
-  };
-  const deadline = Date.now() + (dependencies.sliceBudgetMs ?? SLICE_BUDGET_MS);
-  const yieldSlice = async (): Promise<PmsPropertyReconciliationResult> => {
-    await store.saveCheckpoint(claim, checkpoint, true);
-    return { propertyId: claim.propertyId, status: 'yielded', reservationsProcessed, guestsChecked };
-  };
+
+  const checkpoint: ReconciliationCheckpoint =
+    claim.checkpoint
+      ? structuredClone(claim.checkpoint)
+      : {
+          cursor: null,
+          updatedSince: claim.lastReconciledAt,
+          seenCursors: [],
+          reservationsDone: false,
+          guestOffset: 0,
+          startedAt: claim.processingStartedAt,
+          reservationsProcessed: 0,
+        };
+
+  const deadline =
+    Date.now() +
+    (dependencies.sliceBudgetMs ?? SLICE_BUDGET_MS);
+
+  const yieldSlice =
+    async (): Promise<PmsPropertyReconciliationResult> => {
+      await store.saveCheckpoint(
+        claim,
+        checkpoint,
+        true
+      );
+
+      return {
+        propertyId: claim.propertyId,
+        status: 'yielded',
+        reservationsProcessed,
+        guestsChecked,
+      };
+    };
 
   try {
-    const provider = (dependencies.createProvider ?? createPmsProvider)(
-      claim.integration.provider
+    const provider = (
+      dependencies.createProvider ?? createPmsProvider
+    )(claim.integration.provider);
+
+    const seenCursors = new Set(
+      checkpoint.seenCursors
     );
-    const seenCursors = new Set(checkpoint.seenCursors);
+
     let pages = 0;
 
     while (!checkpoint.reservationsDone) {
@@ -178,17 +265,35 @@ export async function reconcilePmsProperty(
         externalPropertyId: claim.externalPropertyId,
         limit: PMS_RECONCILIATION_PAGE_SIZE,
         cursor: checkpoint.cursor,
-        // The PMS contract is inclusive (>=). Re-reading the boundary row is
-        // intentional and safe because syncPmsReservation is idempotent.
+
+        // The PMS contract is inclusive (>=).
+        // Re-reading the boundary row is intentional
+        // and safe because syncPmsReservation is
+        // idempotent.
         updatedSince: checkpoint.updatedSince,
       });
 
       if (page.syncWatermark) {
-        // Rounding down is conservative; JS must not round a PG microsecond up.
-        const pageMs=Date.parse(page.syncWatermark);
-        if (!Number.isFinite(pageMs)) throw new Error('Invalid PMS watermark');
-        checkpoint.watermark = new Date(Math.min(pageMs, checkpoint.watermark ? Date.parse(checkpoint.watermark) : pageMs)).toISOString();
+        // Rounding down is conservative; JS must not
+        // round a PG microsecond up.
+        const pageMs = Date.parse(
+          page.syncWatermark
+        );
+
+        if (!Number.isFinite(pageMs)) {
+          throw new Error('Invalid PMS watermark');
+        }
+
+        checkpoint.watermark = new Date(
+          Math.min(
+            pageMs,
+            checkpoint.watermark
+              ? Date.parse(checkpoint.watermark)
+              : pageMs
+          )
+        ).toISOString();
       }
+
       for (const reservation of page.items) {
         const synced = await syncPmsReservation(
           {
@@ -196,69 +301,162 @@ export async function reconcilePmsProperty(
             integration: claim.integration,
             property: {
               id: claim.propertyId,
-              externalPropertyId: claim.externalPropertyId,
+              externalPropertyId:
+                claim.externalPropertyId,
             },
             reservation,
           },
           reservationStore
         );
-        if (reservation.sourceType === 'pms_reservations')
-          await schedulePmsAutomationsAfterSync({accountId:claim.accountId,reservationId:synced.reservationId});
+
+        if (
+          reservation.sourceType === 'pms_reservations'
+        ) {
+          await schedulePmsAutomationsAfterSync({
+            accountId: claim.accountId,
+            reservationId: synced.reservationId,
+          });
+        }
+
         reservationsProcessed++;
       }
 
-      if (page.hasMore && (!page.nextCursor || seenCursors.has(page.nextCursor))) {
-        throw new Error('PMS pagination did not advance safely.');
+      if (
+        page.hasMore &&
+        (
+          !page.nextCursor ||
+          seenCursors.has(page.nextCursor)
+        )
+      ) {
+        throw new Error(
+          'PMS pagination did not advance safely.'
+        );
       }
+
       if (page.hasMore && page.nextCursor) {
         seenCursors.add(page.nextCursor);
-        checkpoint.seenCursors = [...seenCursors];
+
+        checkpoint.seenCursors = [
+          ...seenCursors,
+        ];
+
         checkpoint.cursor = page.nextCursor;
       } else {
         checkpoint.reservationsDone = true;
       }
-      checkpoint.reservationsProcessed += page.items.length;
-      await store.saveCheckpoint(claim, checkpoint, false);
+
+      checkpoint.reservationsProcessed +=
+        page.items.length;
+
+      await store.saveCheckpoint(
+        claim,
+        checkpoint,
+        false
+      );
+
       pages++;
-      if (Date.now() >= deadline || (page.hasMore && pages >= (dependencies.maxPages ?? 2))) return await yieldSlice();
+
+      if (
+        Date.now() >= deadline ||
+        (
+          page.hasMore &&
+          pages >= (dependencies.maxPages ?? 2)
+        )
+      ) {
+        return await yieldSlice();
+      }
     }
 
-    // Rotate through existing mapped PMS guests; no directory-only guests.
-    // Use the start-of-run timestamp as a conservative checkpoint. A webhook
-    // emitted after the run starts has a newer source timestamp and still wins.
-    const recoveryStore =
-      dependencies.guestRecoveryStore ?? new SupabasePmsGuestRecoveryStore();
+    // Rotate through existing mapped PMS guests;
+    // no directory-only guests.
+    // Use the start-of-run timestamp as a conservative
+    // checkpoint. A webhook emitted after the run starts
+    // has a newer source timestamp and still wins.
+    const recoveryStore: PmsGuestRecoveryStore =
+      dependencies.guestRecoveryStore ??
+      new SupabasePmsGuestRecoveryStore();
+
     if (!checkpoint.guestIds) {
-      const candidates = await recoveryStore.listCandidates(claim, PMS_GUEST_RECOVERY_BATCH_SIZE);
-      checkpoint.guestIds = candidates.map(candidate => candidate.externalGuestId);
-      await store.saveCheckpoint(claim, checkpoint, false);
+      const candidates: PmsGuestRecoveryCandidate[] =
+        await recoveryStore.listCandidates(
+          claim,
+          PMS_GUEST_RECOVERY_BATCH_SIZE
+        );
+
+      checkpoint.guestIds = candidates.map(
+        (candidate) => candidate.externalGuestId
+      );
+
+      await store.saveCheckpoint(
+        claim,
+        checkpoint,
+        false
+      );
     }
+
+    // Use a stable, non-optional local variable so
+    // TypeScript retains the correct type across awaits.
+    const guestIds: string[] =
+      checkpoint.guestIds ?? [];
+
     const reconcileAt = checkpoint.startedAt;
-    while (checkpoint.guestOffset < checkpoint.guestIds.length) {
-      const externalGuestId = checkpoint.guestIds[checkpoint.guestOffset];
-      const outcome = await (dependencies.syncGuest ?? syncPmsGuestContact)(
+
+    while (
+      checkpoint.guestOffset < guestIds.length
+    ) {
+      const externalGuestId =
+        guestIds[checkpoint.guestOffset];
+
+      const outcome = await (
+        dependencies.syncGuest ??
+        syncPmsGuestContact
+      )(
         {
           accountId: claim.accountId,
           integration: claim.integration,
           propertyId: claim.propertyId,
-          externalPropertyId: claim.externalPropertyId,
+          externalPropertyId:
+            claim.externalPropertyId,
           externalGuestId,
           occurredAt: reconcileAt,
         },
         provider
       );
+
       if (outcome !== 'updated') {
-        // Do not advance the property watermark if an expected mapping vanished.
-        throw new PmsGuestSyncError('Mapped reconciliation guest became unavailable.');
+        // Do not advance the property watermark if
+        // an expected mapping vanished.
+        throw new PmsGuestSyncError(
+          'Mapped reconciliation guest became unavailable.'
+        );
       }
+
       guestsChecked++;
       checkpoint.guestOffset++;
-      await store.saveCheckpoint(claim, checkpoint, false);
-      if (checkpoint.guestOffset < checkpoint.guestIds.length &&
-          (guestsChecked >= GUEST_SLICE_SIZE || Date.now() >= deadline)) return await yieldSlice();
+
+      await store.saveCheckpoint(
+        claim,
+        checkpoint,
+        false
+      );
+
+      if (
+        checkpoint.guestOffset < guestIds.length &&
+        (
+          guestsChecked >= GUEST_SLICE_SIZE ||
+          Date.now() >= deadline
+        )
+      ) {
+        return await yieldSlice();
+      }
     }
 
-    await store.markCompleted(claim, now().toISOString(), checkpoint.watermark);
+    await store.markCompleted(
+      claim,
+      now().toISOString(),
+      checkpoint.watermark
+    );
+
     return {
       propertyId: claim.propertyId,
       status: 'completed',
@@ -267,17 +465,21 @@ export async function reconcilePmsProperty(
     };
   } catch (error) {
     const failedAt = now();
+
     try {
       await store.markFailed(claim, {
         error: safeFailure(error),
         nextAttemptAt: new Date(
-          failedAt.getTime() + PMS_RECONCILIATION_INTERVAL_MS
+          failedAt.getTime() +
+            PMS_RECONCILIATION_INTERVAL_MS
         ).toISOString(),
       });
     } catch {
-      // A lost state-update response leaves the lease recoverable after the
-      // stale threshold. Never leak provider credentials through the route.
+      // A lost state-update response leaves the lease
+      // recoverable after the stale threshold.
+      // Never leak provider credentials through the route.
     }
+
     return {
       propertyId: claim.propertyId,
       status: 'failed',
@@ -288,21 +490,36 @@ export async function reconcilePmsProperty(
 }
 
 export async function runPmsReservationReconciliationWorker(
-  dependencies: PmsReconciliationDependencies & { limit?: number } = {}
+  dependencies: PmsReconciliationDependencies & {
+    limit?: number;
+  } = {}
 ): Promise<PmsReconciliationWorkerResult> {
-  const store = dependencies.store ?? new SupabasePmsReconciliationStore();
+  const store =
+    dependencies.store ??
+    new SupabasePmsReconciliationStore();
+
   const reservationStore =
-    dependencies.reservationStore ?? new SupabasePmsReservationSyncStore();
+    dependencies.reservationStore ??
+    new SupabasePmsReservationSyncStore();
+
   const now = dependencies.now ?? (() => new Date());
   const claimTime = now();
+
   const claims = await store.claimProperties({
-    limit: dependencies.limit ?? PMS_RECONCILIATION_BATCH_SIZE,
+    limit:
+      dependencies.limit ??
+      PMS_RECONCILIATION_BATCH_SIZE,
+
     now: claimTime.toISOString(),
+
     dueBefore: new Date(
-      claimTime.getTime() - PMS_RECONCILIATION_INTERVAL_MS
+      claimTime.getTime() -
+        PMS_RECONCILIATION_INTERVAL_MS
     ).toISOString(),
+
     staleBefore: new Date(
-      claimTime.getTime() - PMS_RECONCILIATION_STALE_MS
+      claimTime.getTime() -
+        PMS_RECONCILIATION_STALE_MS
     ).toISOString(),
   });
 
@@ -317,18 +534,28 @@ export async function runPmsReservationReconciliationWorker(
 
   for (const claim of claims) {
     try {
-      const result = await reconcilePmsProperty(claim, {
-        ...dependencies,
-        store,
-        reservationStore,
-        now,
-      });
+      const result = await reconcilePmsProperty(
+        claim,
+        {
+          ...dependencies,
+          store,
+          reservationStore,
+          now,
+        }
+      );
+
       summary[result.status]++;
-      summary.reservationsProcessed += result.reservationsProcessed;
-      summary.guestsChecked += result.guestsChecked;
+
+      summary.reservationsProcessed +=
+        result.reservationsProcessed;
+
+      summary.guestsChecked +=
+        result.guestsChecked;
     } catch {
-      // A single claim must not prevent later properties in the bounded batch
-      // from running. Its processing lease remains recoverable when stale.
+      // A single claim must not prevent later
+      // properties in the bounded batch from running.
+      // Its processing lease remains recoverable
+      // when stale.
       summary.failed++;
     }
   }
@@ -336,8 +563,12 @@ export async function runPmsReservationReconciliationWorker(
   return summary;
 }
 
-export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
-  constructor(private readonly admin: SupabaseClient = supabaseAdmin()) {}
+export class SupabasePmsReconciliationStore
+  implements PmsReconciliationStore
+{
+  constructor(
+    private readonly admin: SupabaseClient = supabaseAdmin()
+  ) {}
 
   async claimProperties(input: {
     limit: number;
@@ -354,56 +585,141 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
         p_stale_before: input.staleBefore,
       }
     );
+
     if (error) {
-      throw new PmsReconciliationStoreError('PMS reconciliation claim failed.');
+      throw new PmsReconciliationStoreError(
+        'PMS reconciliation claim failed.'
+      );
     }
 
-    const claimedRows = (data ?? []) as Array<Record<string, unknown>>;
-    if (claimedRows.length === 0) return [];
+    const claimedRows = (data ?? []) as Array<
+      Record<string, unknown>
+    >;
 
-    const { data: properties, error: propertyError } = await this.admin
+    if (claimedRows.length === 0) {
+      return [];
+    }
+
+    const {
+      data: properties,
+      error: propertyError,
+    } = await this.admin
       .from('pms_properties')
-      .select('id, last_reconciled_at, reconciliation_checkpoint, initial_sync_source_watermark, metadata')
+      .select(
+        'id, last_reconciled_at, reconciliation_checkpoint, initial_sync_source_watermark, metadata'
+      )
       .in(
         'id',
-        claimedRows.map((row) => row.property_id as string)
+        claimedRows.map(
+          (row) => row.property_id as string
+        )
       );
-    if (propertyError || properties?.length !== claimedRows.length) {
+
+    if (
+      propertyError ||
+      properties?.length !== claimedRows.length
+    ) {
       throw new PmsReconciliationStoreError(
         'PMS reconciliation watermark lookup failed.'
       );
     }
-    const watermarks = new Map(properties.map(property => [property.id as string, property]));
+
+    const watermarks = new Map(
+      properties.map((property) => [
+        property.id as string,
+        property,
+      ])
+    );
 
     return claimedRows.map((row) => ({
       propertyId: row.property_id as string,
       accountId: row.account_id as string,
-      externalPropertyId: row.external_property_id as string,
-      lastReconciledAt: watermarks.get(row.property_id as string)?.last_reconciled_at ??
-        (watermarks.get(row.property_id as string)?.metadata &&
-         Object.prototype.hasOwnProperty.call(watermarks.get(row.property_id as string)!.metadata, 'canonical_v2_previous_watermark')
-          ? null : watermarks.get(row.property_id as string)?.initial_sync_source_watermark ?? null),
-      checkpoint: watermarks.get(row.property_id as string)?.reconciliation_checkpoint as ReconciliationCheckpoint | null,
+      externalPropertyId:
+        row.external_property_id as string,
+
+      lastReconciledAt:
+        watermarks.get(
+          row.property_id as string
+        )?.last_reconciled_at ??
+        (
+          watermarks.get(
+            row.property_id as string
+          )?.metadata &&
+          Object.prototype.hasOwnProperty.call(
+            watermarks.get(
+              row.property_id as string
+            )!.metadata,
+            'canonical_v2_previous_watermark'
+          )
+            ? null
+            : watermarks.get(
+                row.property_id as string
+              )?.initial_sync_source_watermark ??
+              null
+        ),
+
+      checkpoint: watermarks.get(
+        row.property_id as string
+      )?.reconciliation_checkpoint as
+        ReconciliationCheckpoint | null,
+
       integration: {
-        integrationId: row.pms_integration_id as string,
+        integrationId:
+          row.pms_integration_id as string,
+
         accountId: row.account_id as string,
         provider: row.provider as string,
-        externalAccountId: row.external_account_id as string,
+
+        externalAccountId:
+          row.external_account_id as string,
       },
-      processingStartedAt: row.reconciliation_started_at as string,
-      attemptCount: row.reconciliation_attempt_count as number,
+
+      processingStartedAt:
+        row.reconciliation_started_at as string,
+
+      attemptCount:
+        row.reconciliation_attempt_count as number,
     }));
   }
 
-  async saveCheckpoint(claim: PmsReconciliationClaim, checkpoint: ReconciliationCheckpoint, release: boolean) {
-    const { data, error } = await this.admin.from('pms_properties').update({
-      reconciliation_checkpoint: checkpoint,
-      ...(release ? { reconciliation_status: 'pending', reconciliation_started_at: null, reconciliation_next_attempt_at: null } : {}),
-    }).eq('id', claim.propertyId).eq('account_id', claim.accountId)
-      .eq('pms_integration_id', claim.integration.integrationId).eq('status', 'active')
-      .eq('reconciliation_status', 'processing').eq('reconciliation_attempt_count', claim.attemptCount)
-      .select('id').maybeSingle();
-    if (error || !data) throw new PmsReconciliationStoreError('PMS reconciliation checkpoint update failed.');
+  async saveCheckpoint(
+    claim: PmsReconciliationClaim,
+    checkpoint: ReconciliationCheckpoint,
+    release: boolean
+  ): Promise<void> {
+    const { data, error } = await this.admin
+      .from('pms_properties')
+      .update({
+        reconciliation_checkpoint: checkpoint,
+
+        ...(release
+          ? {
+              reconciliation_status: 'pending',
+              reconciliation_started_at: null,
+              reconciliation_next_attempt_at: null,
+            }
+          : {}),
+      })
+      .eq('id', claim.propertyId)
+      .eq('account_id', claim.accountId)
+      .eq(
+        'pms_integration_id',
+        claim.integration.integrationId
+      )
+      .eq('status', 'active')
+      .eq('reconciliation_status', 'processing')
+      .eq(
+        'reconciliation_attempt_count',
+        claim.attemptCount
+      )
+      .select('id')
+      .maybeSingle();
+
+    if (error || !data) {
+      throw new PmsReconciliationStoreError(
+        'PMS reconciliation checkpoint update failed.'
+      );
+    }
   }
 
   async markCompleted(
@@ -417,18 +733,30 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
         reconciliation_status: 'completed',
         reconciliation_checkpoint: null,
         reconciliation_started_at: null,
-        last_reconciled_at: syncWatermark ?? claim.checkpoint?.updatedSince ?? claim.lastReconciledAt,
+
+        last_reconciled_at:
+          syncWatermark ??
+          claim.checkpoint?.updatedSince ??
+          claim.lastReconciledAt,
+
         last_reconciliation_error: null,
         reconciliation_next_attempt_at: null,
       })
       .eq('id', claim.propertyId)
       .eq('account_id', claim.accountId)
-      .eq('pms_integration_id', claim.integration.integrationId)
+      .eq(
+        'pms_integration_id',
+        claim.integration.integrationId
+      )
       .eq('status', 'active')
       .eq('reconciliation_status', 'processing')
-      .eq('reconciliation_attempt_count', claim.attemptCount)
+      .eq(
+        'reconciliation_attempt_count',
+        claim.attemptCount
+      )
       .select('id')
       .maybeSingle();
+
     if (error || !data) {
       throw new PmsReconciliationStoreError(
         'PMS reconciliation completion update failed.'
@@ -438,23 +766,37 @@ export class SupabasePmsReconciliationStore implements PmsReconciliationStore {
 
   async markFailed(
     claim: PmsReconciliationClaim,
-    input: { error: string; nextAttemptAt: string }
+    input: {
+      error: string;
+      nextAttemptAt: string;
+    }
   ): Promise<void> {
     const { data, error } = await this.admin
       .from('pms_properties')
       .update({
         reconciliation_status: 'failed',
         reconciliation_started_at: null,
-        last_reconciliation_error: input.error.slice(0, 500),
-        reconciliation_next_attempt_at: input.nextAttemptAt,
+
+        last_reconciliation_error:
+          input.error.slice(0, 500),
+
+        reconciliation_next_attempt_at:
+          input.nextAttemptAt,
       })
       .eq('id', claim.propertyId)
       .eq('account_id', claim.accountId)
-      .eq('pms_integration_id', claim.integration.integrationId)
+      .eq(
+        'pms_integration_id',
+        claim.integration.integrationId
+      )
       .eq('reconciliation_status', 'processing')
-      .eq('reconciliation_attempt_count', claim.attemptCount)
+      .eq(
+        'reconciliation_attempt_count',
+        claim.attemptCount
+      )
       .select('id')
       .maybeSingle();
+
     if (error || !data) {
       throw new PmsReconciliationStoreError(
         'PMS reconciliation failure update failed.'

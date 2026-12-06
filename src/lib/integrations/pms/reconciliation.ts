@@ -310,9 +310,8 @@ export async function reconcilePmsProperty(
 
       checkpoint.reservationsProcessed += page.items.length;
 
-      await store.saveCheckpoint(claim, checkpoint, false);
-
       checkpoint.transientFailures = 0;
+      await store.saveCheckpoint(claim, checkpoint, false);
       pages++;
 
       if (
@@ -335,7 +334,9 @@ export async function reconcilePmsProperty(
         });
         if (!Number.isFinite(Date.parse(page.syncWatermark)) ||
             (delta.watermark && delta.watermark !== page.syncWatermark) ||
-            (page.hasMore && (!page.nextCursor || delta.seen.includes(page.nextCursor))))
+            (delta.since && Date.parse(page.syncWatermark) < Date.parse(delta.since)) ||
+            (page.hasMore && (!page.nextCursor || delta.seen.includes(page.nextCursor))) ||
+            (!page.hasMore && page.nextCursor !== null))
           throw new Error('Guest pagination did not advance safely.');
         for (const guest of page.items) {
           try {

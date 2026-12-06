@@ -324,6 +324,7 @@ export async function reconcilePmsProperty(
     }
 
     if (provider.listGuests) {
+      if (Date.now() >= deadline && reservationsProcessed > 0) return await yieldSlice();
       const delta = checkpoint.guestDelta ??= {
         cursor: null, since: claim.lastGuestReconciledAt ?? null, done: false, seen: [],
       };

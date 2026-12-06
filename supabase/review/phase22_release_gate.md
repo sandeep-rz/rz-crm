@@ -3,6 +3,7 @@
 Companion PMS PR: https://github.com/RukiyeZara/rukiye-zara/pull/40
 
 ## Review before any production rollout
+
 - Do not merge/deploy either branch until TypeScript tests, lint, build, and the isolated CRM SQL replay pass.
 - PMS review SQL is not a fresh-database bootstrap. Confirm function/view fingerprints, apply the production identity baseline only in environments needing parity; do not overwrite unrelated newer definitions.
 - In an isolated CRM database, replay migrations through `supabase/migrations/99_pms_guest_identity_sync_safeguards.sql` using normal `supabase db reset --local --no-seed`. Run `supabase/tests/phase22_identity_regression.sql` using psql with stop-on-error in the local CI database; it is a rollback-only test, never production SQL. CI now runs this sequence.

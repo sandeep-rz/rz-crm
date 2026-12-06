@@ -689,9 +689,17 @@ describe('periodic PMS reservation reconciliation', () => {
     );
     const projections = new MemoryReservationStore();
     const result = await runPmsReservationReconciliationWorker(
-      workerDependencies(state, projections, provider([
-        { items: [reservation('invalid-page')], nextCursor: null, hasMore: true },
-      ]))
+      workerDependencies(
+        state,
+        projections,
+        provider([
+          {
+            items: [reservation('invalid-page')],
+            nextCursor: null,
+            hasMore: true,
+          },
+        ])
+      )
     );
     expect(result.failed).toBe(1);
     expect(result.reservationsProcessed).toBe(0);

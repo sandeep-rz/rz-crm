@@ -8,7 +8,9 @@ export function createPmsProvider(
   options?: PmsHttpClientOptions
 ): PmsProvider {
   if (provider === RUKIYE_ZARA_PROVIDER)
-    return options ? new RukiyeZaraPmsProvider(new PmsHttpClient(options)) : new RukiyeZaraPmsProvider();
+    return options
+      ? new RukiyeZaraPmsProvider(new PmsHttpClient(options))
+      : new RukiyeZaraPmsProvider();
   throw new PmsProviderError(
     'configuration',
     `Unsupported PMS provider: ${provider}`

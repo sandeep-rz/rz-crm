@@ -2,7 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { resolveAuditUserId } from '@/lib/api/v1/contacts';
-import { normalizePhone, parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
+import {
+  normalizePhone,
+  parseInternationalPhone,
+} from '@/lib/whatsapp/phone-utils';
 
 import type { PmsIntegrationContext, PmsReservation } from './provider';
 
@@ -40,7 +43,9 @@ export interface PmsReservationRecord {
 export interface PmsReservationSyncStore {
   reconcileCanonicalIdentity?(input: PmsReservationSyncInput): Promise<void>;
   registerGuestAliases?(input: PmsReservationSyncInput): Promise<void>;
-  syncCanonicalReservation?(input: PmsReservationSyncInput): Promise<PmsReservationSyncResult>;
+  syncCanonicalReservation?(
+    input: PmsReservationSyncInput
+  ): Promise<PmsReservationSyncResult>;
   findGuestMapping(input: {
     integrationId: string;
     externalGuestId: string;
@@ -157,14 +162,20 @@ export function isStaleReservationSnapshot(
   existing: PmsReservationRecord | null
 ): boolean {
   const isCanonical = reservation.sourceType === 'pms_reservations';
-  const incomingVersion = isCanonical ? canonicalVersion(reservation.sourceVersion) : null;
+  const incomingVersion = isCanonical
+    ? canonicalVersion(reservation.sourceVersion)
+    : null;
   if (isCanonical && incomingVersion === null)
-    throw new PmsReservationSyncError('Canonical source version missing or invalid.');
+    throw new PmsReservationSyncError(
+      'Canonical source version missing or invalid.'
+    );
   if (!existing) return false;
   if (existing.canonicalReservationId) return true;
   const storedVersion = canonicalVersion(existing.canonicalSourceVersion);
   if (existing.canonicalSourceVersion != null && storedVersion === null)
-    throw new PmsReservationSyncError('Invalid stored canonical source version.');
+    throw new PmsReservationSyncError(
+      'Invalid stored canonical source version.'
+    );
   if (storedVersion !== null)
     return !isCanonical || incomingVersion! <= storedVersion;
   if (isCanonical) return false;
@@ -298,33 +309,50 @@ export async function syncPmsReservation(
   // Production canonical writes use a single RPC transaction for alias registration,
   // contact selection and versioned projection. The split path remains only for
   // legacy providers and injected stores.
-  if (input.reservation.sourceType === 'pms_reservations' && store.syncCanonicalReservation)
+  if (
+    input.reservation.sourceType === 'pms_reservations' &&
+    store.syncCanonicalReservation
+  )
     return store.syncCanonicalReservation(input);
 
-  const lookup = () => store.findReservation({
-    accountId: input.accountId,
-    integrationId: input.integration.integrationId,
-    externalReservationId: input.reservation.externalId,
-  });
+  const lookup = () =>
+    store.findReservation({
+      accountId: input.accountId,
+      integrationId: input.integration.integrationId,
+      externalReservationId: input.reservation.externalId,
+    });
   let existing = await lookup();
   const registerAliases = async () => {
-    if (input.reservation.sourceType !== 'pms_reservations' ||
-        !input.reservation.retiredGuestIds?.length) return;
-    if (input.reservation.guestResolution !== 'resolved' || !input.reservation.guest.externalId ||
-        !store.registerGuestAliases)
-      throw new PmsReservationSyncError('Verified guest alias reconciliation unavailable.');
+    if (
+      input.reservation.sourceType !== 'pms_reservations' ||
+      !input.reservation.retiredGuestIds?.length
+    )
+      return;
+    if (
+      input.reservation.guestResolution !== 'resolved' ||
+      !input.reservation.guest.externalId ||
+      !store.registerGuestAliases
+    )
+      throw new PmsReservationSyncError(
+        'Verified guest alias reconciliation unavailable.'
+      );
     await store.registerGuestAliases(input);
   };
   const registerEqualVersionAliases = async (record: PmsReservationRecord) => {
     // An equal-version projection may predate the alias-export deployment.
     // Never register aliases using an older snapshot or a changed guest.
-    if (!record.canonicalReservationId && record.canonicalSourceVersion &&
-        input.reservation.sourceType === 'pms_reservations' &&
-        record.canonicalSourceVersion === input.reservation.sourceVersion &&
-        record.externalGuestId === input.reservation.guest.externalId)
+    if (
+      !record.canonicalReservationId &&
+      record.canonicalSourceVersion &&
+      input.reservation.sourceType === 'pms_reservations' &&
+      record.canonicalSourceVersion === input.reservation.sourceVersion &&
+      record.externalGuestId === input.reservation.guest.externalId
+    )
       await registerAliases();
   };
-  const staleResult = (record: PmsReservationRecord): PmsReservationSyncResult => ({
+  const staleResult = (
+    record: PmsReservationRecord
+  ): PmsReservationSyncResult => ({
     reservationId: record.canonicalReservationId ?? record.id,
     contactId: record.contactId ?? null,
     contactCreated: false,
@@ -337,7 +365,9 @@ export async function syncPmsReservation(
   }
   if (input.reservation.sourceType === 'pms_reservations') {
     if (!store.reconcileCanonicalIdentity)
-      throw new PmsReservationSyncError('Canonical identity reconciliation unavailable.');
+      throw new PmsReservationSyncError(
+        'Canonical identity reconciliation unavailable.'
+      );
     await store.reconcileCanonicalIdentity(input);
     // Alias promotion may have created a new parent lookup or another writer
     // may have advanced the source version. Recheck before contact resolution.
@@ -376,45 +406,46 @@ export async function syncPmsReservation(
   };
 }
 
-function buildProjectionRow(input: Parameters<PmsReservationSyncStore['saveReservation']>[0]) {
+function buildProjectionRow(
+  input: Parameters<PmsReservationSyncStore['saveReservation']>[0]
+) {
   return {
-  account_id: input.accountId,
-  pms_integration_id: input.integrationId,
-  pms_property_id: input.propertyId,
-  contact_id: input.contactId,
-  external_reservation_id: input.reservation.externalId,
-  external_guest_id: input.reservation.guest.externalId,
-  external_listing_id: input.reservation.externalListingId || null,
-  reservation_code: input.reservation.reservationCode,
-  status: input.reservation.status,
-  provider_status: input.reservation.providerStatus,
-  check_in: input.reservation.checkIn,
-  check_out: input.reservation.checkOut,
-  adults: input.reservation.occupancy.adults,
-  children: input.reservation.occupancy.children,
-  infants: input.reservation.occupancy.infants,
-  pets: input.reservation.occupancy.pets,
-  occupancy_total: input.reservation.occupancy.total,
-  channel_code: input.reservation.channel.code,
-  channel_name: input.reservation.channel.name,
-  total_amount: input.reservation.financial.totalAmount,
-  paid_amount: input.reservation.financial.paidAmount,
-  balance_due: input.reservation.financial.balanceDue,
-  currency: input.reservation.financial.currency,
-  payment_status: input.reservation.financial.paymentStatus,
-  external_created_at: input.reservation.createdAt,
-  external_updated_at: input.reservation.updatedAt,
-  last_synced_at: input.syncedAt,
-  metadata: {
-    source_type: input.reservation.sourceType,
-    ...(input.reservation.sourceType === 'pms_reservations'
-      ? {
-          guest_resolution:
-            input.reservation.guestResolution ?? 'unresolved',
-        }
-      : {}),
-  },
-};
+    account_id: input.accountId,
+    pms_integration_id: input.integrationId,
+    pms_property_id: input.propertyId,
+    contact_id: input.contactId,
+    external_reservation_id: input.reservation.externalId,
+    external_guest_id: input.reservation.guest.externalId,
+    external_listing_id: input.reservation.externalListingId || null,
+    reservation_code: input.reservation.reservationCode,
+    status: input.reservation.status,
+    provider_status: input.reservation.providerStatus,
+    check_in: input.reservation.checkIn,
+    check_out: input.reservation.checkOut,
+    adults: input.reservation.occupancy.adults,
+    children: input.reservation.occupancy.children,
+    infants: input.reservation.occupancy.infants,
+    pets: input.reservation.occupancy.pets,
+    occupancy_total: input.reservation.occupancy.total,
+    channel_code: input.reservation.channel.code,
+    channel_name: input.reservation.channel.name,
+    total_amount: input.reservation.financial.totalAmount,
+    paid_amount: input.reservation.financial.paidAmount,
+    balance_due: input.reservation.financial.balanceDue,
+    currency: input.reservation.financial.currency,
+    payment_status: input.reservation.financial.paymentStatus,
+    external_created_at: input.reservation.createdAt,
+    external_updated_at: input.reservation.updatedAt,
+    last_synced_at: input.syncedAt,
+    metadata: {
+      source_type: input.reservation.sourceType,
+      ...(input.reservation.sourceType === 'pms_reservations'
+        ? {
+            guest_resolution: input.reservation.guestResolution ?? 'unresolved',
+          }
+        : {}),
+    },
+  };
 }
 
 function isUniqueViolation(error: { code?: string } | null): boolean {
@@ -424,10 +455,17 @@ function isUniqueViolation(error: { code?: string } | null): boolean {
 export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore {
   constructor(private readonly admin: SupabaseClient = supabaseAdmin()) {}
 
-  async syncCanonicalReservation(input: PmsReservationSyncInput): Promise<PmsReservationSyncResult> {
+  async syncCanonicalReservation(
+    input: PmsReservationSyncInput
+  ): Promise<PmsReservationSyncResult> {
     const reservation = input.reservation;
-    if (!reservation.canonicalAliases?.length || canonicalVersion(reservation.sourceVersion) === null)
-      throw new PmsReservationSyncError('Canonical identity or source version missing.');
+    if (
+      !reservation.canonicalAliases?.length ||
+      canonicalVersion(reservation.sourceVersion) === null
+    )
+      throw new PmsReservationSyncError(
+        'Canonical identity or source version missing.'
+      );
     const email = normalizedEmail(reservation.guest.email);
     const phone = parseInternationalPhone(reservation.guest.phone);
     const row = buildProjectionRow({
@@ -439,20 +477,26 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
       syncedAt: new Date().toISOString(),
       existing: null,
     });
-    const { data, error } = await this.admin.rpc('crm_sync_canonical_projection_v3', {
-      p_row: row,
-      p_source_version: reservation.sourceVersion,
-      p_child_ids: reservation.canonicalAliases,
-      p_retired_guest_ids: reservation.retiredGuestIds ?? [],
-      p_name: safeName(reservation.guest.fullName),
-      p_email: shouldEnrichEmail(email) ? email : null,
-      p_phone: phone ? '+' + phone : null,
-    });
-    if (error || typeof data?.id !== 'string' ||
-        typeof data?.skippedStale !== 'boolean' ||
-        typeof data?.contactCreated !== 'boolean' ||
-        typeof data?.externalGuestMapped !== 'boolean' ||
-        !(data.contactId === null || typeof data.contactId === 'string'))
+    const { data, error } = await this.admin.rpc(
+      'crm_sync_canonical_projection_v3',
+      {
+        p_row: row,
+        p_source_version: reservation.sourceVersion,
+        p_child_ids: reservation.canonicalAliases,
+        p_retired_guest_ids: reservation.retiredGuestIds ?? [],
+        p_name: safeName(reservation.guest.fullName),
+        p_email: shouldEnrichEmail(email) ? email : null,
+        p_phone: phone ? '+' + phone : null,
+      }
+    );
+    if (
+      error ||
+      typeof data?.id !== 'string' ||
+      typeof data?.skippedStale !== 'boolean' ||
+      typeof data?.contactCreated !== 'boolean' ||
+      typeof data?.externalGuestMapped !== 'boolean' ||
+      !(data.contactId === null || typeof data.contactId === 'string')
+    )
       throw new PmsReservationSyncError('Atomic canonical projection failed.');
     return {
       reservationId: data.id,
@@ -488,7 +532,10 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
       p_canonical_guest_id: input.reservation.guest.externalId,
       p_retired_guest_ids: input.reservation.retiredGuestIds,
     });
-    if (error) throw new PmsReservationSyncError('Verified guest aliases require reconciliation.');
+    if (error)
+      throw new PmsReservationSyncError(
+        'Verified guest aliases require reconciliation.'
+      );
   }
 
   async findGuestMapping(input: {
@@ -504,7 +551,9 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
     if (error)
       throw new PmsReservationSyncError('Guest identity lookup failed.');
     if (data?.canonical_external_guest_id)
-      throw new PmsReservationSyncError('Retired guest snapshot must be refreshed.');
+      throw new PmsReservationSyncError(
+        'Retired guest snapshot must be refreshed.'
+      );
     return data ? { contactId: data.contact_id as string } : null;
   }
 
@@ -659,7 +708,9 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
   }) {
     const { data, error } = await this.admin
       .from('pms_reservations')
-      .select('id, external_updated_at, contact_id, canonical_version_text:canonical_source_version::text, canonical_reservation_id, external_guest_id')
+      .select(
+        'id, external_updated_at, contact_id, canonical_version_text:canonical_source_version::text, canonical_reservation_id, external_guest_id'
+      )
       .eq('account_id', input.accountId)
       .eq('pms_integration_id', input.integrationId)
       .eq('external_reservation_id', input.externalReservationId)
@@ -671,7 +722,8 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
           externalUpdatedAt: data.external_updated_at as string | null,
           contactId: data.contact_id as string | null,
           canonicalSourceVersion: data.canonical_version_text as string | null,
-          canonicalReservationId: data.canonical_reservation_id as string | null,
+          canonicalReservationId: data.canonical_reservation_id as
+            string | null,
           externalGuestId: data.external_guest_id as string | null,
         } satisfies PmsReservationRecord)
       : null;
@@ -686,8 +738,14 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
     syncedAt: string;
     existing: PmsReservationRecord | null;
   }): Promise<{ id: string; skippedStale: boolean }> {
-    if (isStaleReservationSnapshot(input.reservation, input.existing) && input.existing) {
-      return { id: input.existing.canonicalReservationId ?? input.existing.id, skippedStale: true };
+    if (
+      isStaleReservationSnapshot(input.reservation, input.existing) &&
+      input.existing
+    ) {
+      return {
+        id: input.existing.canonicalReservationId ?? input.existing.id,
+        skippedStale: true,
+      };
     }
     const row = buildProjectionRow(input);
     if (input.reservation.sourceType === 'pms_reservations') {

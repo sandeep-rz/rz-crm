@@ -446,7 +446,10 @@ describe('syncPmsReservation contact and projection pipeline', () => {
   it('does not enrich a mapped contact from a stale legacy snapshot', async () => {
     const db = store({
       reservations: new Map([
-        ['integration-a:reservation-a', { id: 'saved', externalUpdatedAt: '2026-09-03T00:00:00Z' }],
+        [
+          'integration-a:reservation-a',
+          { id: 'saved', externalUpdatedAt: '2026-09-03T00:00:00Z' },
+        ],
       ]),
     });
     const findMapping = vi.spyOn(db, 'findGuestMapping');
@@ -594,48 +597,113 @@ describe('Supabase contact enrichment conflict recovery', () => {
   });
 });
 
-
 describe('canonical source-version and reservation alias guards', () => {
-  const canonical = { ...reservation, sourceType: 'pms_reservations', sourceVersion: '9007199254740994' };
-  const saved = { id: 'parent', externalUpdatedAt: null, canonicalSourceVersion: '9007199254740993', contactId: 'current-contact' };
+  const canonical = {
+    ...reservation,
+    sourceType: 'pms_reservations',
+    sourceVersion: '9007199254740994',
+  };
+  const saved = {
+    id: 'parent',
+    externalUpdatedAt: null,
+    canonicalSourceVersion: '9007199254740993',
+    contactId: 'current-contact',
+  };
   it('compares source versions exactly above the JS safe integer range', () => {
     expect(isStaleReservationSnapshot(canonical, saved)).toBe(false);
-    expect(isStaleReservationSnapshot({ ...canonical, sourceVersion: '9007199254740993' }, saved)).toBe(true);
-    expect(isStaleReservationSnapshot({ ...canonical, sourceVersion: '9007199254740992' }, saved)).toBe(true);
-    expect(() => isStaleReservationSnapshot({ ...canonical, sourceVersion: '9223372036854775808' }, saved)).toThrow();
+    expect(
+      isStaleReservationSnapshot(
+        { ...canonical, sourceVersion: '9007199254740993' },
+        saved
+      )
+    ).toBe(true);
+    expect(
+      isStaleReservationSnapshot(
+        { ...canonical, sourceVersion: '9007199254740992' },
+        saved
+      )
+    ).toBe(true);
+    expect(() =>
+      isStaleReservationSnapshot(
+        { ...canonical, sourceVersion: '9223372036854775808' },
+        saved
+      )
+    ).toThrow();
   });
   it('does not permit a legacy snapshot to downgrade a versioned parent', () => {
-    expect(isStaleReservationSnapshot({ ...reservation, updatedAt: '2027-01-01T00:00:00Z' }, saved)).toBe(true);
+    expect(
+      isStaleReservationSnapshot(
+        { ...reservation, updatedAt: '2027-01-01T00:00:00Z' },
+        saved
+      )
+    ).toBe(true);
   });
   it('does not resolve or enrich contacts for an already promoted reservation alias', () => {
-    expect(isStaleReservationSnapshot(reservation, { ...saved, canonicalReservationId: 'parent' })).toBe(true);
+    expect(
+      isStaleReservationSnapshot(reservation, {
+        ...saved,
+        canonicalReservationId: 'parent',
+      })
+    ).toBe(true);
   });
 });
 
-
 describe('atomic canonical production store', () => {
   it('uses one RPC for a canonical projection and never resolves contacts separately', async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: {
-      id: 'parent', contactId: 'existing-contact', contactCreated: false,
-      externalGuestMapped: true, skippedStale: false
-    }, error: null });
-    const db = new SupabasePmsReservationSyncStore({ rpc } as unknown as SupabaseClient);
-    const result = await syncPmsReservation({ accountId: 'account-a', integration, property,
-      reservation: { ...reservation, sourceType: 'pms_reservations', sourceVersion: '9007199254740994',
-        canonicalAliases: ['child'], guestResolution: 'resolved', retiredGuestIds: ['retired-guest'] }
-    }, db);
+    const rpc = vi.fn().mockResolvedValue({
+      data: {
+        id: 'parent',
+        contactId: 'existing-contact',
+        contactCreated: false,
+        externalGuestMapped: true,
+        skippedStale: false,
+      },
+      error: null,
+    });
+    const db = new SupabasePmsReservationSyncStore({
+      rpc,
+    } as unknown as SupabaseClient);
+    const result = await syncPmsReservation(
+      {
+        accountId: 'account-a',
+        integration,
+        property,
+        reservation: {
+          ...reservation,
+          sourceType: 'pms_reservations',
+          sourceVersion: '9007199254740994',
+          canonicalAliases: ['child'],
+          guestResolution: 'resolved',
+          retiredGuestIds: ['retired-guest'],
+        },
+      },
+      db
+    );
     expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith('crm_sync_canonical_projection_v3', expect.objectContaining({
-      p_source_version: '9007199254740994', p_retired_guest_ids: ['retired-guest'],
-      p_phone: '+14155550123'
-    }));
+    expect(rpc).toHaveBeenCalledWith(
+      'crm_sync_canonical_projection_v3',
+      expect.objectContaining({
+        p_source_version: '9007199254740994',
+        p_retired_guest_ids: ['retired-guest'],
+        p_phone: '+14155550123',
+      })
+    );
     expect(result.contactId).toBe('existing-contact');
   });
   it('does not infer a country from a legacy national-format number', async () => {
     const db = store();
-    await syncPmsReservation({ accountId: 'account-a', integration, property,
-      reservation: { ...reservation, guest: { ...reservation.guest, phone: '2025550123', email: null } }
-    }, db);
+    await syncPmsReservation(
+      {
+        accountId: 'account-a',
+        integration,
+        property,
+        reservation: {
+          ...reservation,
+          guest: { ...reservation.guest, phone: '2025550123', email: null },
+        },
+      },
+      db
+    );
     expect(db.contacts[0].phone).toBe('');
   });
 });

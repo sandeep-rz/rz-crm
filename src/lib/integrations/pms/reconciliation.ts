@@ -228,7 +228,9 @@ export async function reconcilePmsProperty(
         reservationsProcessed: 0,
       };
 
-  const deadline = Date.now() + (dependencies.sliceBudgetMs ?? PMS_RECONCILIATION_SLICE_BUDGET_MS);
+  const deadline =
+    Date.now() +
+    (dependencies.sliceBudgetMs ?? PMS_RECONCILIATION_SLICE_BUDGET_MS);
 
   const yieldSlice = async (): Promise<PmsPropertyReconciliationResult> => {
     await store.saveCheckpoint(claim, checkpoint, true);
@@ -348,7 +350,10 @@ export async function reconcilePmsProperty(
     }
 
     if (provider.listGuests) {
-      if (shouldYieldBeforeRead() || (Date.now() >= deadline && reservationsProcessed > 0))
+      if (
+        shouldYieldBeforeRead() ||
+        (Date.now() >= deadline && reservationsProcessed > 0)
+      )
         return await yieldSlice();
       const delta = (checkpoint.guestDelta ??= {
         cursor: null,

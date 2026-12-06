@@ -168,13 +168,26 @@ export function canonicalReservationFrom(value: unknown): PmsReservation {
   ];
   const guest = r.guest_resolution === 'resolved' ? record(r.guest) : {};
   const retired = r.retired_guest_ids;
-  if (retired !== undefined && (
-    !Array.isArray(retired) || retired.length > 1000 ||
-    retired.some(id => typeof id !== 'string' || !uuid.test(id) || id === guest.external_guest_id) ||
-    new Set(retired).size !== retired.length ||
-    (retired.length > 0 && (r.guest_resolution !== 'resolved' ||
-      typeof guest.external_guest_id !== 'string' || !uuid.test(guest.external_guest_id)))
-  )) throw new PmsProviderError('invalid_response', 'Invalid retired guest identities.');
+  if (
+    retired !== undefined &&
+    (!Array.isArray(retired) ||
+      retired.length > 1000 ||
+      retired.some(
+        (id) =>
+          typeof id !== 'string' ||
+          !uuid.test(id) ||
+          id === guest.external_guest_id
+      ) ||
+      new Set(retired).size !== retired.length ||
+      (retired.length > 0 &&
+        (r.guest_resolution !== 'resolved' ||
+          typeof guest.external_guest_id !== 'string' ||
+          !uuid.test(guest.external_guest_id))))
+  )
+    throw new PmsProviderError(
+      'invalid_response',
+      'Invalid retired guest identities.'
+    );
   return {
     externalId: identifier(r.source_record_id, 'parent reservation'),
     sourceType: 'pms_reservations',

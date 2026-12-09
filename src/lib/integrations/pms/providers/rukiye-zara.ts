@@ -88,13 +88,18 @@ const reservationStatus = (value: unknown): PmsReservation['status'] => {
 
 function reservationFrom(value: unknown): PmsReservation {
   const item = record(value);
+  if (item.source_type !== 'rz_booking')
+    throw new PmsProviderError(
+      'invalid_response',
+      'Invalid native reservation source.'
+    );
   const guest = record(item.guest);
   const occupancy = record(item.occupancy);
   const channel = record(item.channel);
   const financial = record(item.financial);
   return {
     externalId: stringValue(item.id, 'reservation id')!,
-    sourceType: stringValue(item.source_type, 'source_type')!,
+    sourceType: 'bookings',
     externalPropertyId: identifier(item.property_id, 'property_id'),
     externalListingId: stringValue(item.listing_id, 'listing_id')!,
     reservationCode: stringValue(item.reservation_code, 'reservation_code')!,
@@ -135,9 +140,18 @@ function reservationFrom(value: unknown): PmsReservation {
 export function canonicalReservationFrom(value: unknown): PmsReservation {
   const wrapper = record(value);
   if (wrapper.kind === 'native') return reservationFrom(wrapper.reservation);
-  if (wrapper.kind !== 'pms')
+  const commercial = wrapper.kind === 'commercial';
+  if (wrapper.kind !== 'pms' && !commercial)
     throw new PmsProviderError('invalid_response', 'Invalid reservation kind.');
   const r = record(wrapper.reservation);
+  if (
+    commercial &&
+    (r.source_type !== 'rz_booking' || r.identity_kind !== 'reservation')
+  )
+    throw new PmsProviderError(
+      'invalid_response',
+      'Invalid commercial reservation source.'
+    );
   const rooms = Array.isArray(r.rooms) ? r.rooms.map(record) : [];
   if (!rooms.length)
     throw new PmsProviderError(
@@ -190,7 +204,7 @@ export function canonicalReservationFrom(value: unknown): PmsReservation {
     );
   return {
     externalId: identifier(r.source_record_id, 'parent reservation'),
-    sourceType: 'pms_reservations',
+    sourceType: commercial ? 'reservations' : 'pms_reservations',
     externalPropertyId: identifier(r.property_id, 'property'),
     externalListingId: listings.length === 1 ? listings[0] : '',
     reservationCode: stringValue(r.reservation_code, 'reservation code')!,
@@ -208,10 +222,10 @@ export function canonicalReservationFrom(value: unknown): PmsReservation {
       phone: nullableString(guest.phone),
     },
     occupancy: {
-      adults: null,
-      children: null,
-      infants: null,
-      pets: null,
+      adults: commercial ? numberValue(r.adults, 'adults') : null,
+      children: commercial ? numberValue(r.children, 'children') : null,
+      infants: commercial ? numberValue(r.infants, 'infants') : null,
+      pets: commercial ? numberValue(r.pets, 'pets') : null,
       total: numberValue(r.expected_guest_count, 'occupancy'),
     },
     channel: {
@@ -229,6 +243,30 @@ export function canonicalReservationFrom(value: unknown): PmsReservation {
     updatedAt: nullableString(r.reservation_updated_at),
     sourceVersion: r.source_version as string,
     canonicalAliases: aliases,
+    ...(commercial
+      ? {
+          commercialRooms: rooms.map((room, index) => ({
+            bookingId: aliases[index],
+            listingId: identifier(room.listing_id, 'room listing'),
+            status: stringValue(room.status, 'room status')!,
+            checkIn: nullableString(room.checkin_date),
+            checkOut: nullableString(room.checkout_date),
+            assignedUnitId: nullableString(room.assigned_unit_id),
+            rateAddonId: nullableString(room.rate_addon_id),
+            adults: numberValue(room.adults, 'room adults'),
+            children: numberValue(room.children, 'room children'),
+            infants: numberValue(room.infants, 'room infants'),
+            pets: numberValue(room.pets, 'room pets'),
+            totalAmount: numberValue(room.total_amount, 'room total'),
+            paidAmount: numberValue(room.paid_amount, 'room paid amount'),
+            balanceDue: numberValue(
+              room.balance_due,
+              'room outstanding amount'
+            ),
+            refundAmount: numberValue(room.refund_amount, 'room refund amount'),
+          })),
+        }
+      : {}),
     ...(retired !== undefined ? { retiredGuestIds: retired as string[] } : {}),
     // Identity resolution is independent of phone deliverability.
     // The automation recipient guard verifies the current guest phone.
@@ -458,13 +496,25 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
   async getCanonicalReservation({
     externalPropertyId,
     externalReservationId,
+    sourceType,
   }: {
     externalPropertyId: string;
     externalReservationId: string;
+    sourceType?: string;
   }): Promise<PmsReservation> {
     const response = record(
       await this.client.get(
-        `/v1/integrations/rz-crm/properties/${encodeURIComponent(externalPropertyId)}/canonical-reservations/${encodeURIComponent(externalReservationId)}`
+        `/v1/integrations/rz-crm/properties/${encodeURIComponent(externalPropertyId)}/canonical-reservations/${encodeURIComponent(externalReservationId)}`,
+        {
+          ...(sourceType === 'reservations'
+            ? { source_type: 'rz_booking', identity_kind: 'reservation' }
+            : sourceType === 'bookings'
+              ? { source_type: 'rz_booking' }
+              : sourceType === 'pms_reservations' ||
+                  sourceType === 'pms_bookings'
+                ? { source_type: 'pms_booking' }
+                : {}),
+        }
       )
     );
     if (response.contract_version !== 'v2')
@@ -475,6 +525,8 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     const reservation = canonicalReservationFrom(response.data);
     if (
       reservation.externalPropertyId !== externalPropertyId ||
+      ((sourceType === 'reservations' || sourceType === 'bookings') &&
+        reservation.sourceType !== sourceType) ||
       (reservation.externalId !== externalReservationId &&
         !reservation.canonicalAliases?.includes(externalReservationId))
     )
@@ -484,17 +536,7 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
       );
     return reservation;
   }
-  async getReservation({
-    externalPropertyId,
-    externalReservationId,
-  }: {
-    integration: unknown;
-    externalPropertyId: string;
-    externalReservationId: string;
-  }) {
-    const response = await this.client.get<{ data: unknown }>(
-      `/v1/integrations/rz-crm/properties/${encodeURIComponent(externalPropertyId)}/reservations/${encodeURIComponent(externalReservationId)}`
-    );
-    return reservationFrom(record(response).data);
+  async getReservation(input: Parameters<PmsProvider['getReservation']>[0]) {
+    return this.getCanonicalReservation(input);
   }
 }

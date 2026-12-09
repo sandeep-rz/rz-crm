@@ -80,6 +80,7 @@ export async function syncPmsGuestContact(
 
   const sharedPms =
     linked.sourceType === 'pms_reservations' ||
+    linked.sourceType === 'reservations' ||
     linked.sourceType === 'pms_bookings';
   let occurredAt = input.occurredAt;
   let sourceVersion = false;
@@ -109,10 +110,16 @@ export async function syncPmsGuestContact(
     rawPhone = explicitlyCleared ? null : guest.phone;
   } else {
     // Existing providers and native booker mappings retain the legacy lookup.
-    const reservation = await provider.getReservation({
+    const reservation = await (
+      provider.getCanonicalReservation?.bind(provider) ??
+      provider.getReservation.bind(provider)
+    )({
       integration: input.integration,
       externalPropertyId: input.externalPropertyId,
       externalReservationId: linked.externalId,
+      ...(provider.getCanonicalReservation
+        ? { sourceType: linked.sourceType }
+        : {}),
     });
     if (
       reservation.externalPropertyId !== input.externalPropertyId ||

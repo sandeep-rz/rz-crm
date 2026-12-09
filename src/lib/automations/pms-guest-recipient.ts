@@ -13,6 +13,7 @@ export async function isCurrentPmsGuestRecipient(
 ): Promise<boolean> {
   if (
     context.source_type !== 'pms_reservations' &&
+    context.source_type !== 'reservations' &&
     context.source_type !== 'pms_bookings'
   )
     return true;

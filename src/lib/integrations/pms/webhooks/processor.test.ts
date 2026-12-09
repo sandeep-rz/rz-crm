@@ -1,7 +1,12 @@
+import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { RzPmsWebhookEnvelope } from './envelope';
+import {
+  validateRzPmsWebhookEnvelope,
+  type RzPmsWebhookEnvelope,
+} from './envelope';
+import { verifyRukiyeZaraWebhookSignature } from './signature';
 import {
   type PmsPropertyMapping,
   type PmsWebhookStore,
@@ -59,6 +64,51 @@ beforeEach(() => {
 });
 
 describe('RZ PMS webhook processing', () => {
+  it.each([
+    ['pms_booking', 'reservation'],
+    ['rz_booking', 'booking'],
+    ['rz_booking', 'reservation'],
+  ])(
+    'validates and deduplicates a signed %s %s receipt',
+    async (source, identityKind) => {
+      const now = 1790510400;
+      const secret = 'synthetic-webhook-secret';
+      const raw = JSON.stringify({
+        ...EVENT,
+        source: { type: source, id: EVENT.resource.id },
+        data: { identity_kind: identityKind, source_version: '3' },
+      });
+      const header =
+        'v1=' +
+        createHmac('sha256', secret).update(`${now}.${raw}`).digest('hex');
+      expect(
+        verifyRukiyeZaraWebhookSignature(raw, String(now), header, now, secret)
+          .ok
+      ).toBe(true);
+      expect(
+        verifyRukiyeZaraWebhookSignature(
+          raw + ' ',
+          String(now),
+          header,
+          now,
+          secret
+        ).ok
+      ).toBe(false);
+      const parsed = validateRzPmsWebhookEnvelope(JSON.parse(raw));
+      expect(parsed.success).toBe(true);
+      if (!parsed.success) return;
+      expect(
+        (await processRzPmsWebhookEvent(parsed.data, store)).duplicate
+      ).toBe(false);
+      expect(
+        (await processRzPmsWebhookEvent(parsed.data, store)).duplicate
+      ).toBe(true);
+      expect(store.writes[0].payload).toMatchObject({
+        source: { type: source },
+        data: { identity_kind: identityKind, source_version: '3' },
+      });
+    }
+  );
   it('uses the resolved property mapping as the CRM account boundary', async () => {
     const event: RzPmsWebhookEnvelope = {
       ...EVENT,

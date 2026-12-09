@@ -6,7 +6,7 @@ import { RukiyeZaraPmsProvider, canonicalReservationFrom } from './rukiye-zara';
 
 const reservation = {
   id: 'res-1',
-  source_type: 'bookings',
+  source_type: 'rz_booking',
   property_id: 22008,
   listing_id: 'listing-1',
   reservation_code: 'RZ-1',
@@ -130,9 +130,12 @@ describe('Rukiye Zara PMS provider adapter', () => {
     expect(result.nextCursor).toBe('next');
   });
 
-  it('uses the reservation detail route', async () => {
-    const result = await providerFor({ data: reservation }).getReservation({
-      integration: {} as never,
+  it('uses the canonical reservation detail response', async () => {
+    const result = await providerFor({
+      contract_version: 'v2',
+      data: { kind: 'native', reservation },
+    }).getCanonicalReservation({
+      sourceType: 'bookings',
       externalPropertyId: '22008',
       externalReservationId: 'res-1',
     });
@@ -286,6 +289,32 @@ describe('canonical parent contract', () => {
       },
     ],
   };
+  it('maps one- and multi-room RZ parent responses under the same public source', () => {
+    for (const rooms of [parent.rooms.slice(0, 1), parent.rooms]) {
+      const reservation = {
+        ...parent,
+        source_type: 'rz_booking',
+        identity_kind: 'reservation',
+        rooms: rooms.map((room) => ({ ...room, status: 'confirmed' })),
+      };
+      const mapped = canonicalReservationFrom({
+        kind: 'commercial',
+        reservation,
+      });
+      expect(mapped.externalId).toBe(parent.source_record_id);
+      expect(mapped.sourceType).toBe('reservations');
+      expect(mapped.canonicalAliases).toEqual(
+        rooms.map((room) => room.booking_id)
+      );
+      expect(mapped.commercialRooms).toHaveLength(rooms.length);
+      expect(() =>
+        canonicalReservationFrom({
+          kind: 'commercial',
+          reservation: { ...reservation, identity_kind: undefined },
+        })
+      ).toThrow();
+    }
+  });
   it('retains lossless version and aliases without choosing a guest or listing', () => {
     const mapped = canonicalReservationFrom({
       kind: 'pms',

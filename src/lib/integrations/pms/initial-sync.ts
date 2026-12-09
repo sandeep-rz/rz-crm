@@ -131,7 +131,7 @@ export async function runInitialPmsPropertySync(
           },
           reservationStore
         );
-        if (reservation.sourceType === 'pms_reservations')
+        if ((reservation.sourceType === 'pms_reservations' || reservation.sourceType === 'reservations'))
           await schedulePmsAutomationsAfterSync({
             accountId: claim.accountId,
             reservationId: result.reservationId,

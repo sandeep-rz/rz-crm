@@ -502,19 +502,23 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     externalReservationId: string;
     sourceType?: string;
   }): Promise<PmsReservation> {
+    const selector =
+      sourceType === 'reservations'
+        ? { source_type: 'rz_booking', identity_kind: 'reservation' }
+        : sourceType === 'bookings'
+          ? { source_type: 'rz_booking' }
+          : sourceType === 'pms_reservations' || sourceType === 'pms_bookings'
+            ? { source_type: 'pms_booking' }
+            : null;
+    if (!selector)
+      throw new PmsProviderError(
+        'invalid_response',
+        'Reservation source is required.'
+      );
     const response = record(
       await this.client.get(
         `/v1/integrations/rz-crm/properties/${encodeURIComponent(externalPropertyId)}/canonical-reservations/${encodeURIComponent(externalReservationId)}`,
-        {
-          ...(sourceType === 'reservations'
-            ? { source_type: 'rz_booking', identity_kind: 'reservation' }
-            : sourceType === 'bookings'
-              ? { source_type: 'rz_booking' }
-              : sourceType === 'pms_reservations' ||
-                  sourceType === 'pms_bookings'
-                ? { source_type: 'pms_booking' }
-                : {}),
-        }
+        selector
       )
     );
     if (response.contract_version !== 'v2')
@@ -525,8 +529,8 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     const reservation = canonicalReservationFrom(response.data);
     if (
       reservation.externalPropertyId !== externalPropertyId ||
-      ((sourceType === 'reservations' || sourceType === 'bookings') &&
-        reservation.sourceType !== sourceType) ||
+      reservation.sourceType !==
+        (sourceType === 'pms_bookings' ? 'pms_reservations' : sourceType) ||
       (reservation.externalId !== externalReservationId &&
         !reservation.canonicalAliases?.includes(externalReservationId))
     )

@@ -134,8 +134,8 @@ describe('Rukiye Zara PMS provider adapter', () => {
     const result = await providerFor({
       contract_version: 'v2',
       data: { kind: 'native', reservation },
-    }).getReservation({
-      integration: {} as never,
+    }).getCanonicalReservation({
+      sourceType: 'bookings',
       externalPropertyId: '22008',
       externalReservationId: 'res-1',
     });

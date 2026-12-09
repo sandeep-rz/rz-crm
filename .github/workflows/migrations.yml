@@ -63,6 +63,12 @@ jobs:
       - name: Replay every migration from scratch
         run: supabase db reset --local --no-seed
 
+      # The existing filename order places 100_ before 57_. Apply the
+      # reviewed forward migration after the baseline without renumbering history.
+      - name: Apply CRM canonical reservation migration after the baseline
+        run: |
+          docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/post-migrations/100_commercial_reservation_crm_parity.sql
+
       # A migration can apply "successfully" and still do nothing —
       # every DDL statement here is IF NOT EXISTS-guarded, which turns a
       # typo'd object name into a silent no-op. Assert the outcome, not
@@ -76,3 +82,7 @@ jobs:
       - name: Run phase 22 synthetic database regression
         run: |
           docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/phase22_identity_regression.sql
+
+      - name: Run commercial canonical reservation regression
+        run: |
+          docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/commercial_reservation_projection.sql

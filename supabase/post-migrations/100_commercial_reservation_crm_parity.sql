@@ -1,5 +1,19 @@
--- Review and apply on DEV only after verifying the installed CRM baselines.
+-- Apply after the complete Supabase baseline (including migrations 57, 95 and 99).
+-- Keep this post-baseline SQL outside the legacy lexically ordered migration directory.
 BEGIN;
+
+DO $prerequisites$
+BEGIN
+  IF to_regclass('public.automation_trigger_jobs') IS NULL
+    OR to_regprocedure('public.crm_reconcile_pms_reservation_v2(uuid,uuid,uuid,text,text[])') IS NULL
+    OR to_regprocedure('public.crm_register_pms_guest_aliases(uuid,uuid,uuid,text,text[])') IS NULL
+    OR to_regprocedure('public.crm_sync_canonical_projection_v3(jsonb,bigint,text[],text[],text,text,text)') IS NULL
+    OR to_regprocedure('public.automation_retry_block_reason(uuid,uuid)') IS NULL
+  THEN
+    RAISE EXCEPTION 'Apply the CRM baseline through migration 99 before commercial parity';
+  END IF;
+END
+$prerequisites$;
 
 CREATE OR REPLACE FUNCTION public.crm_reconcile_commercial_reservation_v2(
  p_account_id uuid,p_integration_id uuid,p_property_id uuid,p_parent_id text,p_verified_child_ids text[]
@@ -191,6 +205,16 @@ BEGIN
         FROM public.contacts c WHERE c.account_id=v_row.account_id AND lower(btrim(c.email))=lower(btrim(p_email));
         IF v_email_count<>1 THEN v_email_contact:=NULL; END IF;
       END IF;
+      IF v_row.metadata->>'source_type'='reservations'
+        AND (v_phone_contact IS NOT NULL OR coalesce(v_email_count,0)>0) THEN
+        -- A matching address is not a verified commercial guest identity.
+        -- Keep historical contact associations and block recipient eligibility.
+        v_saved:=public.crm_save_canonical_projection_v2(
+          jsonb_set(p_row,'{metadata,guest_resolution}','"unresolved"') ||
+          jsonb_build_object('contact_id',v_old.contact_id),p_source_version);
+        RETURN v_saved||jsonb_build_object('contactId',v_old.contact_id,
+          'contactCreated',false,'externalGuestMapped',false);
+      END IF;
       IF v_phone_contact IS NOT NULL AND v_email_contact IS NOT NULL
         AND v_phone_contact<>v_email_contact THEN
         RAISE EXCEPTION 'Phone/email contact ownership differs; review required';
@@ -209,6 +233,13 @@ BEGIN
         EXCEPTION WHEN unique_violation THEN
           GET STACKED DIAGNOSTICS v_constraint=CONSTRAINT_NAME;
           IF v_constraint IS DISTINCT FROM 'idx_contacts_account_phone_normalized' OR p_phone IS NULL THEN RAISE; END IF;
+          IF v_row.metadata->>'source_type'='reservations' THEN
+            v_saved:=public.crm_save_canonical_projection_v2(
+              jsonb_set(p_row,'{metadata,guest_resolution}','"unresolved"') ||
+              jsonb_build_object('contact_id',v_old.contact_id),p_source_version);
+            RETURN v_saved||jsonb_build_object('contactId',v_old.contact_id,
+              'contactCreated',false,'externalGuestMapped',false);
+          END IF;
           SELECT c.id INTO STRICT v_contact FROM public.contacts c
             WHERE c.account_id=v_row.account_id AND c.phone_normalized=substring(p_phone from 2);
         END;

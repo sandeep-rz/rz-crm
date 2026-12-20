@@ -205,9 +205,8 @@ BEGIN
         FROM public.contacts c WHERE c.account_id=v_row.account_id AND lower(btrim(c.email))=lower(btrim(p_email));
         IF v_email_count<>1 THEN v_email_contact:=NULL; END IF;
       END IF;
-      IF v_row.metadata->>'source_type'='reservations'
-        AND (v_phone_contact IS NOT NULL OR coalesce(v_email_count,0)>0) THEN
-        -- A matching address is not a verified commercial guest identity.
+      IF v_phone_contact IS NOT NULL OR coalesce(v_email_count,0)>0 THEN
+        -- A matching phone/email is not a verified canonical guest identity.
         -- Keep historical contact associations and block recipient eligibility.
         v_saved:=public.crm_save_canonical_projection_v2(
           jsonb_set(p_row,'{metadata,guest_resolution}','"unresolved"') ||
@@ -215,11 +214,6 @@ BEGIN
         RETURN v_saved||jsonb_build_object('contactId',v_old.contact_id,
           'contactCreated',false,'externalGuestMapped',false);
       END IF;
-      IF v_phone_contact IS NOT NULL AND v_email_contact IS NOT NULL
-        AND v_phone_contact<>v_email_contact THEN
-        RAISE EXCEPTION 'Phone/email contact ownership differs; review required';
-      END IF;
-      v_contact:=coalesce(v_phone_contact,v_email_contact);
       IF v_contact IS NULL AND (v_row.external_guest_id IS NOT NULL OR p_phone IS NOT NULL OR (p_email IS NOT NULL AND coalesce(v_email_count,0)=0)) THEN
         SELECT w.user_id INTO v_user FROM public.whatsapp_config w
           WHERE w.account_id=v_row.account_id AND w.is_primary LIMIT 1;
@@ -233,15 +227,12 @@ BEGIN
         EXCEPTION WHEN unique_violation THEN
           GET STACKED DIAGNOSTICS v_constraint=CONSTRAINT_NAME;
           IF v_constraint IS DISTINCT FROM 'idx_contacts_account_phone_normalized' OR p_phone IS NULL THEN RAISE; END IF;
-          IF v_row.metadata->>'source_type'='reservations' THEN
-            v_saved:=public.crm_save_canonical_projection_v2(
-              jsonb_set(p_row,'{metadata,guest_resolution}','"unresolved"') ||
-              jsonb_build_object('contact_id',v_old.contact_id),p_source_version);
-            RETURN v_saved||jsonb_build_object('contactId',v_old.contact_id,
-              'contactCreated',false,'externalGuestMapped',false);
-          END IF;
-          SELECT c.id INTO STRICT v_contact FROM public.contacts c
-            WHERE c.account_id=v_row.account_id AND c.phone_normalized=substring(p_phone from 2);
+          -- The concurrent owner is not evidence that the guests match.
+          v_saved:=public.crm_save_canonical_projection_v2(
+            jsonb_set(p_row,'{metadata,guest_resolution}','"unresolved"') ||
+            jsonb_build_object('contact_id',v_old.contact_id),p_source_version);
+          RETURN v_saved||jsonb_build_object('contactId',v_old.contact_id,
+            'contactCreated',false,'externalGuestMapped',false);
         END;
       END IF;
       IF v_contact IS NOT NULL AND v_row.external_guest_id IS NOT NULL THEN

@@ -168,7 +168,7 @@ export async function applyPmsGuestDelta(
   const linked = await store.findLinkedReservation(input);
   if (
     !linked ||
-    !['pms_reservations', 'pms_bookings'].includes(linked.sourceType)
+    !['pms_reservations', 'reservations', 'pms_bookings'].includes(linked.sourceType)
   )
     return 'unmapped';
   const normalized = parseInternationalPhone(guest.phone);
@@ -200,6 +200,7 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
       .eq('pms_integration_id', input.integration.integrationId)
       .eq('pms_property_id', input.propertyId)
       .eq('external_guest_id', input.externalGuestId)
+      .is('canonical_reservation_id', null)
       .not('contact_id', 'is', null)
       .order('updated_at', { ascending: false })
       .limit(1)
@@ -284,7 +285,7 @@ export async function resolveVerifiedPmsGuestConflict(
   );
   if (
     !linked ||
-    !['pms_reservations', 'pms_bookings'].includes(linked.sourceType)
+    !['pms_reservations', 'reservations', 'pms_bookings'].includes(linked.sourceType)
   )
     throw new PmsGuestSyncError('Guest mapping unavailable.', 'guest_mismatch');
   const guest = await provider.getGuest({

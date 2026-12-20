@@ -89,6 +89,19 @@ BEGIN
  ASSERT NOT EXISTS (SELECT FROM pms_contact_external_identities WHERE external_guest_id=conflict_guest);
  ASSERT (SELECT metadata->>'guest_resolution' FROM pms_reservations WHERE external_reservation_id=conflict_parent)='unresolved';
  RAISE NOTICE 'PASS commercial phone collision stays unresolved without linking or duplicating a contact';
+ -- The same rule applies to PMS/OTA and walk-in canonical parents.
+ conflict_guest:=gen_random_uuid()::text;
+ conflict_parent:=gen_random_uuid()::text;
+ projection:=jsonb_build_object('account_id',a,'pms_integration_id',i,'pms_property_id',p,
+   'external_reservation_id',conflict_parent,'external_guest_id',conflict_guest,'status','confirmed',
+   'provider_status','confirmed','metadata', '{"source_type":"pms_reservations","guest_resolution":"resolved"}'::jsonb);
+ saved:=crm_sync_canonical_projection_v3(projection,2,ARRAY[gen_random_uuid()::text],ARRAY[]::text[],
+   NULL,NULL,'+911234567890');
+ ASSERT saved->>'externalGuestMapped'='false';
+ ASSERT NOT EXISTS (SELECT FROM pms_contact_external_identities WHERE external_guest_id=conflict_guest);
+ ASSERT (SELECT metadata->>'guest_resolution' FROM pms_reservations WHERE external_reservation_id=conflict_parent)='unresolved';
+ ASSERT (SELECT count(*) FROM contacts WHERE account_id=a)=1;
+ RAISE NOTICE 'PASS PMS phone collision stays unresolved without linking or duplicating a contact';
 END $$;
 
 ROLLBACK;

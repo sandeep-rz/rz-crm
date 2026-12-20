@@ -206,6 +206,18 @@ describe('incremental PMS guest snapshots', () => {
       })
     );
   });
+  it('applies commercial parent guest deltas with the canonical source version', async () => {
+    const h = harness();
+    h.findLinkedReservation.mockResolvedValue({
+      externalId: 'rz-parent:reservation-1',
+      sourceType: 'reservations',
+    });
+    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('updated');
+    expect(h.getReservation).not.toHaveBeenCalled();
+    expect(h.updateMappedContact).toHaveBeenCalledWith(
+      expect.objectContaining({ occurredAt: guest.updatedAt, sourceVersion: true, phone: '' })
+    );
+  });
   it('does not mutate an unrelated or unmapped guest', async () => {
     const h = harness();
     await expect(
@@ -238,7 +250,7 @@ describe('verified guest conflict resolution', () => {
     expectedSourceAt: '2026-11-21T13:15:25.123456Z',
     verifiedPhone: '+919876543210',
   };
-  function setup() {
+  function setup(sourceType = 'pms_reservations') {
     const h = harness();
     const getGuest = vi.fn(async () => ({
       externalId: ctx.externalGuestId,
@@ -255,12 +267,13 @@ describe('verified guest conflict resolution', () => {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       not: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
       maybeSingle: vi.fn(async () => ({
         data: {
           external_reservation_id: 'r1',
-          metadata: { source_type: 'pms_bookings' },
+          metadata: { source_type: sourceType },
         },
         error: null,
       })),
@@ -284,6 +297,13 @@ describe('verified guest conflict resolution', () => {
         p_verified_phone: input.verifiedPhone,
       })
     );
+  });
+  it('permits a verified commercial-parent guest conflict resolution', async () => {
+    const h = setup('reservations');
+    await expect(
+      resolveVerifiedPmsGuestConflict(input, h.provider, h.admin as never)
+    ).resolves.toBe(1);
+    expect(h.rpc).toHaveBeenCalledTimes(1);
   });
   it('rejects stale or changed canonical identity without calling SQL', async () => {
     const h = setup();

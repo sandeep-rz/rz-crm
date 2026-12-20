@@ -142,6 +142,14 @@ describe('Rukiye Zara PMS provider adapter', () => {
     expect(result.externalId).toBe('res-1');
   });
 
+  it('does not accept an obsolete room source selector', async () => {
+    await expect(providerFor({}).getCanonicalReservation({
+      sourceType: 'pms_bookings',
+      externalPropertyId: '22008',
+      externalReservationId: 'room-1',
+    })).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
   it('maps upstream auth, access, rate-limit, not-found, and temporary failures', async () => {
     const failures: Array<[number, string]> = [
       [401, 'authentication'],

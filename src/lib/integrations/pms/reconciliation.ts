@@ -10,7 +10,6 @@ import {
 } from './provider';
 import { createPmsProvider } from './registry';
 import {
-  syncPmsGuestContact,
   applyPmsGuestDelta,
   PmsGuestSyncError,
 } from './guest-sync';
@@ -29,7 +28,6 @@ export const PMS_RECONCILIATION_PAGE_SIZE = 10;
 export const PMS_RECONCILIATION_READ_TIMEOUT_MS = 25_000;
 export const PMS_RECONCILIATION_SLICE_BUDGET_MS = 45_000;
 const CHECKPOINT_RESERVE_MS = 5_000;
-const GUEST_SLICE_SIZE = 5;
 
 export interface ReconciliationCheckpoint {
   cursor: string | null;
@@ -37,7 +35,6 @@ export interface ReconciliationCheckpoint {
   seenCursors: string[];
   watermark?: string;
   reservationsDone: boolean;
-  guestIds?: string[];
   guestDelta?: {
     cursor: string | null;
     since: string | null;
@@ -46,16 +43,12 @@ export interface ReconciliationCheckpoint {
     seen: string[];
   };
   transientFailures?: number;
-  guestOffset: number;
-  startedAt: string;
   reservationsProcessed: number;
 }
 
 export const PMS_RECONCILIATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export const PMS_RECONCILIATION_STALE_MS = 15 * 60 * 1000;
-
-export const PMS_GUEST_RECOVERY_BATCH_SIZE = 100;
 
 export interface PmsReconciliationClaim {
   propertyId: string;
@@ -99,49 +92,7 @@ export interface PmsReconciliationStore {
   ): Promise<void>;
 }
 
-export interface PmsGuestRecoveryCandidate {
-  externalGuestId: string;
-}
-
-export interface PmsGuestRecoveryStore {
-  listCandidates(
-    claim: PmsReconciliationClaim,
-    limit: number
-  ): Promise<PmsGuestRecoveryCandidate[]>;
-}
-
-export class SupabasePmsGuestRecoveryStore implements PmsGuestRecoveryStore {
-  constructor(private readonly admin: SupabaseClient = supabaseAdmin()) {}
-
-  async listCandidates(
-    claim: PmsReconciliationClaim,
-    limit: number
-  ): Promise<PmsGuestRecoveryCandidate[]> {
-    const { data, error } = await this.admin.rpc(
-      'list_pms_reconciliation_guest_candidates',
-      {
-        p_account_id: claim.accountId,
-        p_integration_id: claim.integration.integrationId,
-        p_property_id: claim.propertyId,
-        p_limit: limit,
-      }
-    );
-
-    if (error) {
-      throw new PmsGuestSyncError(
-        'Guest reconciliation candidates query failed.'
-      );
-    }
-
-    return (data ?? []).map((row: { external_guest_id: string }) => ({
-      externalGuestId: row.external_guest_id,
-    }));
-  }
-}
-
 export interface PmsReconciliationDependencies {
-  guestRecoveryStore?: PmsGuestRecoveryStore;
-  syncGuest?: typeof syncPmsGuestContact;
   applyGuestDelta?: typeof applyPmsGuestDelta;
   store?: PmsReconciliationStore;
   reservationStore?: PmsReservationSyncStore;
@@ -223,8 +174,6 @@ export async function reconcilePmsProperty(
         updatedSince: claim.lastReconciledAt,
         seenCursors: [],
         reservationsDone: false,
-        guestOffset: 0,
-        startedAt: claim.processingStartedAt,
         reservationsProcessed: 0,
       };
 
@@ -349,132 +298,68 @@ export async function reconcilePmsProperty(
       }
     }
 
-    if (provider.listGuests) {
-      if (
-        shouldYieldBeforeRead() ||
-        (Date.now() >= deadline && reservationsProcessed > 0)
-      )
-        return await yieldSlice();
-      const delta = (checkpoint.guestDelta ??= {
-        cursor: null,
-        since: claim.lastGuestReconciledAt ?? null,
-        done: false,
-        seen: [],
+    if (!provider.listGuests)
+      throw new PmsProviderError('configuration', 'Incremental guest endpoint is required.');
+
+    if (
+      shouldYieldBeforeRead() ||
+      (Date.now() >= deadline && reservationsProcessed > 0)
+    )
+      return await yieldSlice();
+    const delta = (checkpoint.guestDelta ??= {
+      cursor: null,
+      since: claim.lastGuestReconciledAt ?? null,
+      done: false,
+      seen: [],
+    });
+    if (!delta.done) {
+      const page = await provider.listGuests({
+        integration: claim.integration,
+        externalPropertyId: claim.externalPropertyId,
+        updatedSince: delta.since,
+        cursor: delta.cursor,
+        limit: 10,
       });
-      if (!delta.done) {
-        const page = await provider.listGuests({
-          integration: claim.integration,
-          externalPropertyId: claim.externalPropertyId,
-          updatedSince: delta.since,
-          cursor: delta.cursor,
-          limit: 10,
-        });
-        if (
-          !Number.isFinite(Date.parse(page.syncWatermark)) ||
-          (delta.watermark && delta.watermark !== page.syncWatermark) ||
-          (delta.since &&
-            Date.parse(page.syncWatermark) < Date.parse(delta.since)) ||
-          (page.hasMore &&
-            (!page.nextCursor || delta.seen.includes(page.nextCursor))) ||
-          (!page.hasMore && page.nextCursor !== null)
-        )
-          throw new Error('Guest pagination did not advance safely.');
-        for (const guest of page.items) {
-          try {
-            await (dependencies.applyGuestDelta ?? applyPmsGuestDelta)(
-              {
-                accountId: claim.accountId,
-                integration: claim.integration,
-                propertyId: claim.propertyId,
-                externalPropertyId: claim.externalPropertyId,
-                externalGuestId: guest.externalId,
-                occurredAt: guest.updatedAt,
-              },
-              guest
-            );
-          } catch (error) {
-            // The RPC persists the conflict before returning it; leave the contact blocked.
-            if (!(
-              error instanceof PmsGuestSyncError &&
-              error.code === 'phone_conflict'
-            ))
-              throw error;
-          }
-          guestsChecked++;
-        }
-        delta.watermark = page.syncWatermark;
-        delta.done = !page.hasMore;
-        delta.cursor = page.nextCursor;
-        if (page.nextCursor) delta.seen.push(page.nextCursor);
-        checkpoint.transientFailures = 0;
-        await store.saveCheckpoint(claim, checkpoint, false);
-        if (!delta.done) return await yieldSlice();
-      }
-    } else {
-      // Rotate through existing mapped PMS guests;
-      // no directory-only guests.
-      // Use the start-of-run timestamp as a conservative
-      // checkpoint. A webhook emitted after the run starts
-      // has a newer source timestamp and still wins.
-      const recoveryStore: PmsGuestRecoveryStore =
-        dependencies.guestRecoveryStore ?? new SupabasePmsGuestRecoveryStore();
-
-      if (!checkpoint.guestIds) {
-        const candidates: PmsGuestRecoveryCandidate[] =
-          await recoveryStore.listCandidates(
-            claim,
-            PMS_GUEST_RECOVERY_BATCH_SIZE
+      if (
+        !Number.isFinite(Date.parse(page.syncWatermark)) ||
+        (delta.watermark && delta.watermark !== page.syncWatermark) ||
+        (delta.since &&
+          Date.parse(page.syncWatermark) < Date.parse(delta.since)) ||
+        (page.hasMore &&
+          (!page.nextCursor || delta.seen.includes(page.nextCursor))) ||
+        (!page.hasMore && page.nextCursor !== null)
+      )
+        throw new Error('Guest pagination did not advance safely.');
+      for (const guest of page.items) {
+        try {
+          await (dependencies.applyGuestDelta ?? applyPmsGuestDelta)(
+            {
+              accountId: claim.accountId,
+              integration: claim.integration,
+              propertyId: claim.propertyId,
+              externalPropertyId: claim.externalPropertyId,
+              externalGuestId: guest.externalId,
+              occurredAt: guest.updatedAt,
+            },
+            guest
           );
-
-        checkpoint.guestIds = candidates.map(
-          (candidate) => candidate.externalGuestId
-        );
-
-        await store.saveCheckpoint(claim, checkpoint, false);
-      }
-
-      // Use a stable, non-optional local variable so
-      // TypeScript retains the correct type across awaits.
-      const guestIds: string[] = checkpoint.guestIds ?? [];
-
-      const reconcileAt = checkpoint.startedAt;
-
-      while (checkpoint.guestOffset < guestIds.length) {
-        if (shouldYieldBeforeRead()) return await yieldSlice();
-        const externalGuestId = guestIds[checkpoint.guestOffset];
-
-        const outcome = await (dependencies.syncGuest ?? syncPmsGuestContact)(
-          {
-            accountId: claim.accountId,
-            integration: claim.integration,
-            propertyId: claim.propertyId,
-            externalPropertyId: claim.externalPropertyId,
-            externalGuestId,
-            occurredAt: reconcileAt,
-          },
-          provider
-        );
-
-        if (outcome !== 'updated') {
-          // Do not advance the property watermark if
-          // an expected mapping vanished.
-          throw new PmsGuestSyncError(
-            'Mapped reconciliation guest became unavailable.'
-          );
+        } catch (error) {
+          // The RPC persists the conflict before returning it; leave the contact blocked.
+          if (!(
+            error instanceof PmsGuestSyncError &&
+            error.code === 'phone_conflict'
+          ))
+            throw error;
         }
-
         guestsChecked++;
-        checkpoint.guestOffset++;
-
-        await store.saveCheckpoint(claim, checkpoint, false);
-
-        if (
-          checkpoint.guestOffset < guestIds.length &&
-          (guestsChecked >= GUEST_SLICE_SIZE || Date.now() >= deadline)
-        ) {
-          return await yieldSlice();
-        }
       }
+      delta.watermark = page.syncWatermark;
+      delta.done = !page.hasMore;
+      delta.cursor = page.nextCursor;
+      if (page.nextCursor) delta.seen.push(page.nextCursor);
+      checkpoint.transientFailures = 0;
+      await store.saveCheckpoint(claim, checkpoint, false);
+      if (!delta.done) return await yieldSlice();
     }
 
     await store.markCompleted(

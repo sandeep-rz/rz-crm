@@ -29,7 +29,7 @@ function fixture(input?: Partial<PmsReservation['guest']>): PmsReservation {
     externalId: 'reservation-1',
     externalPropertyId: '83628',
     externalListingId: 'listing-1',
-    sourceType: 'pms_bookings',
+    sourceType: 'bookings',
     reservationCode: 'ABC',
     status: 'confirmed',
     providerStatus: 'new',
@@ -57,10 +57,10 @@ function fixture(input?: Partial<PmsReservation['guest']>): PmsReservation {
 }
 
 function harness(reservation: PmsReservation = fixture()) {
-  const getReservation = vi.fn(async () => reservation);
+  const getCanonicalReservation = vi.fn(async () => reservation);
   const provider = {
     provider: 'rukiye_zara',
-    getReservation,
+    getCanonicalReservation,
   } as unknown as PmsProvider;
   const findLinkedReservation = vi.fn(async () => ({
     externalId: 'reservation-1',
@@ -71,13 +71,26 @@ function harness(reservation: PmsReservation = fixture()) {
   return {
     provider,
     store,
-    getReservation,
+    getCanonicalReservation,
     findLinkedReservation,
     updateMappedContact,
   };
 }
 
 describe('PMS guest.updated contact sync', () => {
+  it('rejects the obsolete room-level guest mapping without fallback', async () => {
+    const h = harness();
+    h.findLinkedReservation.mockResolvedValue({ externalId: 'room-1', sourceType: 'pms_bookings' });
+    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe('unmapped');
+    expect(h.getCanonicalReservation).not.toHaveBeenCalled();
+    expect(h.updateMappedContact).not.toHaveBeenCalled();
+  });
+  it('does not fall back to a reservation read for a shared guest', async () => {
+    const h = harness();
+    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).rejects.toMatchObject({ code: 'invalid_guest' });
+    expect(h.getCanonicalReservation).not.toHaveBeenCalled();
+  });
+
   it('fetches a shared guest directly without retrieving the parent reservation', async () => {
     const h = harness();
     h.provider.getGuest = vi.fn(async () => ({
@@ -91,7 +104,7 @@ describe('PMS guest.updated contact sync', () => {
     await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
       'updated'
     );
-    expect(h.getReservation).not.toHaveBeenCalled();
+    expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({ phone: null })
     );
@@ -131,13 +144,15 @@ describe('PMS guest.updated contact sync', () => {
 
   it('updates only a mapped contact from a canonical reservation; no automations', async () => {
     const h = harness();
+    h.findLinkedReservation.mockResolvedValue({ externalId: 'reservation-1', sourceType: 'bookings' });
     await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
       'updated'
     );
-    expect(h.getReservation).toHaveBeenCalledWith({
+    expect(h.getCanonicalReservation).toHaveBeenCalledWith({
       integration: ctx.integration,
       externalPropertyId: ctx.externalPropertyId,
       externalReservationId: 'reservation-1',
+      sourceType: 'bookings',
     });
     expect(h.updateMappedContact).toHaveBeenCalledWith({
       ...ctx,
@@ -153,12 +168,13 @@ describe('PMS guest.updated contact sync', () => {
     await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
       'unmapped'
     );
-    expect(h.getReservation).not.toHaveBeenCalled();
+    expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).not.toHaveBeenCalled();
   });
 
   it('rejects a reservation that now belongs to a different guest', async () => {
     const h = harness(fixture({ externalId: 'other-guest' }));
+    h.findLinkedReservation.mockResolvedValue({ externalId: 'reservation-1', sourceType: 'bookings' });
     await expect(
       syncPmsGuestContact(ctx, h.provider, h.store)
     ).rejects.toMatchObject({
@@ -169,6 +185,7 @@ describe('PMS guest.updated contact sync', () => {
 
   it('does not erase an E.164 CRM phone when PMS only has an unqualified local number', async () => {
     const h = harness(fixture({ phone: '9876543210' }));
+    h.findLinkedReservation.mockResolvedValue({ externalId: 'reservation-1', sourceType: 'bookings' });
     await syncPmsGuestContact(ctx, h.provider, h.store);
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({ phone: null })
@@ -177,6 +194,7 @@ describe('PMS guest.updated contact sync', () => {
 
   it('passes an explicit phone clear to the version-checked RPC', async () => {
     const h = harness(fixture({ phone: null }));
+    h.findLinkedReservation.mockResolvedValue({ externalId: 'reservation-1', sourceType: 'bookings' });
     await syncPmsGuestContact(ctx, h.provider, h.store);
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({ phone: '' })
@@ -197,7 +215,7 @@ describe('incremental PMS guest snapshots', () => {
   it('uses source version and explicit phone clear without another HTTP fetch', async () => {
     const h = harness();
     expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('updated');
-    expect(h.getReservation).not.toHaveBeenCalled();
+    expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({
         occurredAt: guest.updatedAt,
@@ -213,7 +231,7 @@ describe('incremental PMS guest snapshots', () => {
       sourceType: 'reservations',
     });
     expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('updated');
-    expect(h.getReservation).not.toHaveBeenCalled();
+    expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({ occurredAt: guest.updatedAt, sourceVersion: true, phone: '' })
     );

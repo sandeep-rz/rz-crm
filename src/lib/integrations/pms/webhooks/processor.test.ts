@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
   validateRzPmsWebhookEnvelope,
+  canonicalReservationSource,
   type RzPmsWebhookEnvelope,
 } from './envelope';
 import { verifyRukiyeZaraWebhookSignature } from './signature';
@@ -64,6 +65,14 @@ beforeEach(() => {
 });
 
 describe('RZ PMS webhook processing', () => {
+  it('maps only canonical reservation wire identities', () => {
+    expect(canonicalReservationSource('rz_booking', 'booking')).toBe('bookings');
+    expect(canonicalReservationSource('rz_booking', 'reservation')).toBe('reservations');
+    expect(canonicalReservationSource('pms_booking', 'reservation')).toBe('pms_reservations');
+    expect(canonicalReservationSource('pms_booking', 'booking')).toBeUndefined();
+    expect(canonicalReservationSource('pms_bookings', undefined)).toBeUndefined();
+    expect(canonicalReservationSource('bookings', undefined)).toBeUndefined();
+  });
   it.each([
     ['pms_booking', 'reservation'],
     ['rz_booking', 'booking'],

@@ -500,14 +500,14 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
   }: {
     externalPropertyId: string;
     externalReservationId: string;
-    sourceType?: string;
+    sourceType: string;
   }): Promise<PmsReservation> {
     const selector =
       sourceType === 'reservations'
         ? { source_type: 'rz_booking', identity_kind: 'reservation' }
         : sourceType === 'bookings'
           ? { source_type: 'rz_booking' }
-          : sourceType === 'pms_reservations' || sourceType === 'pms_bookings'
+          : sourceType === 'pms_reservations'
             ? { source_type: 'pms_booking' }
             : null;
     if (!selector)
@@ -529,18 +529,13 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     const reservation = canonicalReservationFrom(response.data);
     if (
       reservation.externalPropertyId !== externalPropertyId ||
-      reservation.sourceType !==
-        (sourceType === 'pms_bookings' ? 'pms_reservations' : sourceType) ||
-      (reservation.externalId !== externalReservationId &&
-        !reservation.canonicalAliases?.includes(externalReservationId))
+      reservation.sourceType !== sourceType ||
+      reservation.externalId !== externalReservationId
     )
       throw new PmsProviderError(
         'invalid_response',
         'Canonical reservation scope mismatch.'
       );
     return reservation;
-  }
-  async getReservation(input: Parameters<PmsProvider['getReservation']>[0]) {
-    return this.getCanonicalReservation(input);
   }
 }

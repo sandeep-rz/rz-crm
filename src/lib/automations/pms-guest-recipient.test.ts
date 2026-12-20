@@ -30,6 +30,9 @@ function provider(
     }) as unknown as PmsProvider;
 }
 describe('shared guest recipient guard', () => {
+  it('blocks obsolete source labels instead of bypassing the recipient guard', async () => {
+    expect(await isCurrentPmsGuestRecipient({ ...context, source_type: 'pms_bookings' }, '919876543210', provider('+919876543210'))).toBe(false);
+  });
   it('accepts matching authoritative phone', async () => {
     expect(
       await isCurrentPmsGuestRecipient(

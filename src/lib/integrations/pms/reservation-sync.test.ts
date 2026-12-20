@@ -19,7 +19,7 @@ const integration = {
 const property = { id: 'property-a', externalPropertyId: '22008' };
 const reservation: PmsReservation = {
   externalId: 'reservation-a',
-  sourceType: 'pms_bookings',
+  sourceType: 'bookings',
   externalPropertyId: '22008',
   externalListingId: 'listing-a',
   reservationCode: 'RZ-A',

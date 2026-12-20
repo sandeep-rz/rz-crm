@@ -121,3 +121,13 @@ export function isSupportedRzPmsEvent(
 ): eventType is SupportedRzPmsEvent {
   return (SUPPORTED_RZ_PMS_EVENTS as readonly string[]).includes(eventType);
 }
+
+// The PMS wire contract names exactly two reservation sources; parent identity
+// is explicit. Legacy room IDs and untyped envelopes have no canonical source.
+export function canonicalReservationSource(source: unknown, kind: unknown):
+  'bookings' | 'pms_reservations' | 'reservations' | undefined {
+  if (source === 'rz_booking' && kind === 'booking') return 'bookings';
+  if (source === 'rz_booking' && kind === 'reservation') return 'reservations';
+  if (source === 'pms_booking' && kind === 'reservation') return 'pms_reservations';
+  return undefined;
+}

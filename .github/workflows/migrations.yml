@@ -69,6 +69,11 @@ jobs:
         run: |
           docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/post-migrations/100_commercial_reservation_crm_parity.sql
 
+      - name: Remove the unused rotating guest reconciliation RPC
+        run: |
+          docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/post-migrations/101_remove_legacy_guest_reconciliation.sql
+          docker exec supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN ASSERT to_regprocedure('public.list_pms_reconciliation_guest_candidates(uuid,uuid,uuid,integer)') IS NULL; END; \$\$;"
+
       # A migration can apply "successfully" and still do nothing —
       # every DDL statement here is IF NOT EXISTS-guarded, which turns a
       # typo'd object name into a silent no-op. Assert the outcome, not

@@ -166,14 +166,9 @@ export interface PmsProvider {
     cursor?: string | null;
     updatedSince?: string | null;
   }): Promise<PmsReservationPage>;
-  getCanonicalReservation?(input: {
+  getCanonicalReservation(input: {
     integration: PmsIntegrationContext;
-    sourceType?: string;
-    externalPropertyId: string;
-    externalReservationId: string;
-  }): Promise<PmsReservation>;
-  getReservation(input: {
-    integration: PmsIntegrationContext;
+    sourceType: string;
     externalPropertyId: string;
     externalReservationId: string;
   }): Promise<PmsReservation>;

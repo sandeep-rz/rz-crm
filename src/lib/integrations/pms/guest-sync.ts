@@ -52,7 +52,7 @@ export class PmsGuestSyncError extends Error {
 
 /**
  * Updates only an existing mapped contact. Shared PMS guests use their own
- * property-scoped endpoint; native bookers retain their legacy identity path.
+ * property-scoped endpoint; native bookers use the canonical native reservation.
  */
 export async function syncPmsGuestContact(
   input: GuestSyncContext,
@@ -80,15 +80,17 @@ export async function syncPmsGuestContact(
 
   const sharedPms =
     linked.sourceType === 'pms_reservations' ||
-    linked.sourceType === 'reservations' ||
-    linked.sourceType === 'pms_bookings';
+    linked.sourceType === 'reservations';
+  if (!sharedPms && linked.sourceType !== 'bookings') return 'unmapped';
   let occurredAt = input.occurredAt;
   let sourceVersion = false;
   let name: string | null;
   let email: string | null;
   let rawPhone: string | null;
   let explicitlyCleared: boolean;
-  if (sharedPms && provider.getGuest) {
+  if (sharedPms) {
+    if (!provider.getGuest)
+      throw new PmsGuestSyncError('Canonical guest endpoint unavailable.', 'invalid_guest');
     const guest = await provider.getGuest({
       integration: input.integration,
       externalPropertyId: input.externalPropertyId,
@@ -109,21 +111,16 @@ export async function syncPmsGuestContact(
     explicitlyCleared = guest.clearedFields.includes('phone');
     rawPhone = explicitlyCleared ? null : guest.phone;
   } else {
-    // Existing providers and native booker mappings retain the legacy lookup.
-    const reservation = await (
-      provider.getCanonicalReservation?.bind(provider) ??
-      provider.getReservation.bind(provider)
-    )({
+    const reservation = await provider.getCanonicalReservation({
       integration: input.integration,
       externalPropertyId: input.externalPropertyId,
       externalReservationId: linked.externalId,
-      ...(provider.getCanonicalReservation
-        ? { sourceType: linked.sourceType }
-        : {}),
+      sourceType: 'bookings',
     });
     if (
       reservation.externalPropertyId !== input.externalPropertyId ||
       reservation.externalId !== linked.externalId ||
+      reservation.sourceType !== 'bookings' ||
       reservation.guest.externalId !== input.externalGuestId
     ) {
       throw new PmsGuestSyncError(
@@ -134,7 +131,7 @@ export async function syncPmsGuestContact(
     name = reservation.guest.fullName;
     email = reservation.guest.email;
     rawPhone = reservation.guest.phone;
-    explicitlyCleared = !rawPhone; // preserve the existing legacy contract
+    explicitlyCleared = !rawPhone; // Native booker contact semantics.
   }
   const normalized = rawPhone ? parseInternationalPhone(rawPhone) : null;
   const phone = explicitlyCleared ? '' : normalized ? '+' + normalized : null;
@@ -168,7 +165,7 @@ export async function applyPmsGuestDelta(
   const linked = await store.findLinkedReservation(input);
   if (
     !linked ||
-    !['pms_reservations', 'reservations', 'pms_bookings'].includes(linked.sourceType)
+    !['pms_reservations', 'reservations'].includes(linked.sourceType)
   )
     return 'unmapped';
   const normalized = parseInternationalPhone(guest.phone);
@@ -285,7 +282,7 @@ export async function resolveVerifiedPmsGuestConflict(
   );
   if (
     !linked ||
-    !['pms_reservations', 'reservations', 'pms_bookings'].includes(linked.sourceType)
+    !['pms_reservations', 'reservations'].includes(linked.sourceType)
   )
     throw new PmsGuestSyncError('Guest mapping unavailable.', 'guest_mismatch');
   const guest = await provider.getGuest({

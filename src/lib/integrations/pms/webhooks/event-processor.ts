@@ -14,7 +14,7 @@ import {
   syncPmsReservation,
   type PmsReservationSyncStore,
 } from '../reservation-sync';
-import { isSupportedRzPmsEvent } from './envelope';
+import { canonicalReservationSource, isSupportedRzPmsEvent } from './envelope';
 import { PmsGuestSyncError, syncPmsGuestContact } from '../guest-sync';
 import {
   schedulePmsAutomationsAfterSync,
@@ -254,35 +254,31 @@ export async function processPmsWebhookEvent(
       return { eventId: event.id, status: 'processed' };
     }
 
-    const canonicalParent =
-      event.sourceType === 'pms_reservations' ||
-      event.sourceType === 'pms_bookings' ||
-      event.sourceType === 'reservations';
-    if (canonicalParent && !provider.getCanonicalReservation) {
-      throw new PmsWebhookEventProcessingError(
-        'invalid_resource',
-        'Canonical provider is unavailable.'
-      );
+    const sourceType = event.sourceType;
+    if (
+      sourceType !== 'bookings' &&
+      sourceType !== 'pms_reservations' &&
+      sourceType !== 'reservations'
+    ) {
+      await store.markIgnored(event, now().toISOString(), 'Unsupported canonical reservation identity.');
+      return { eventId: event.id, status: 'ignored' };
     }
-    const fetchReservation =
-      (canonicalParent || event.sourceType === 'bookings') &&
-      provider.getCanonicalReservation
-        ? provider.getCanonicalReservation!.bind(provider)
-        : provider.getReservation.bind(provider);
-    const reservation = await fetchReservation({
+    const canonicalParent = sourceType !== 'bookings';
+    // Do not fetch or project old/unversioned parent events.
+    if (canonicalParent && !event.sourceVersion) {
+      await store.markIgnored(event, now().toISOString(), 'Missing canonical parent source version.');
+      return { eventId: event.id, status: 'ignored' };
+    }
+    const reservation = await provider.getCanonicalReservation({
       integration: context.integration,
       externalPropertyId: context.property.externalPropertyId,
       externalReservationId: event.externalResourceId,
-      ...(event.sourceType ? { sourceType: event.sourceType } : {}),
+      sourceType,
     });
-
     if (
-      (reservation.externalId !== event.externalResourceId &&
-        !(
-          canonicalParent &&
-          reservation.canonicalAliases?.includes(event.externalResourceId)
-        )) ||
-      reservation.externalPropertyId !== context.property.externalPropertyId
+      reservation.externalId !== event.externalResourceId ||
+      reservation.externalPropertyId !== context.property.externalPropertyId ||
+      reservation.sourceType !== sourceType
     ) {
       throw new PmsWebhookEventProcessingError(
         'reservation_mismatch',
@@ -322,16 +318,6 @@ export async function processPmsWebhookEvent(
     const scheduleAutomations =
       dependencies.scheduleAutomations ?? schedulePmsAutomationsAfterSync;
 
-    // Old parent envelopes have no ordered source version. Project current state,
-    // but never replay a historical lifecycle occurrence through the legacy path.
-    if (canonicalParent && !event.sourceVersion) {
-      await store.markIgnored(
-        event,
-        now().toISOString(),
-        'Unversioned parent event superseded by canonical synchronization.'
-      );
-      return { eventId: event.id, status: 'ignored' };
-    }
     // A stale cancellation must not cancel the schedules of a reinstated stay.
     // A stale confirmation must not send confirmation for a cancelled stay.
     // Keep same-status retries eligible for occurrence-key deduplication.
@@ -401,7 +387,6 @@ export async function processPmsWebhookEvent(
       accountId: event.accountId,
       reservationId: syncResult.reservationId,
       webhookEventId: event.id,
-      ...(canonicalParent ? { canonicalParent: true } : {}),
       eventType: event.eventType as
         | 'reservation.confirmed'
         | 'reservation.updated'
@@ -550,18 +535,7 @@ export class SupabasePmsWebhookEventStore implements PmsWebhookEventStore {
               ? payload?.source?.type
               : undefined;
           const kind = payload?.data?.identity_kind;
-          const sourceType =
-            source === 'rz_booking'
-              ? kind === 'reservation'
-                ? 'reservations'
-                : 'bookings'
-              : source === 'pms_booking' && kind === 'reservation'
-                ? 'pms_reservations'
-                : source === 'pms_booking'
-                  ? 'pms_bookings'
-                  : typeof source === 'string'
-                    ? source
-                    : undefined;
+          const sourceType = canonicalReservationSource(source, kind);
           return { ...row, sourceVersion, sourceType };
         }
       )

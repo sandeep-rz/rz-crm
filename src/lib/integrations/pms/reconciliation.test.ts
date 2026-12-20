@@ -8,7 +8,6 @@ import {
 } from './provider';
 import {
   PMS_RECONCILIATION_INTERVAL_MS,
-  PMS_GUEST_RECOVERY_BATCH_SIZE,
   PMS_RECONCILIATION_PAGE_SIZE,
   PMS_RECONCILIATION_STALE_MS,
   SupabasePmsReconciliationStore,
@@ -50,7 +49,7 @@ function reservation(
 ): PmsReservation {
   const base: PmsReservation = {
     externalId: id,
-    sourceType: 'pms_bookings',
+    sourceType: 'bookings',
     externalPropertyId: '22008',
     externalListingId: 'listing-1',
     reservationCode: `RZ-${id}`,
@@ -351,8 +350,11 @@ function provider(pages: Array<PmsReservationPage | Error>): PmsProvider {
     async getProperty() {
       throw new Error('not used');
     },
-    async getReservation() {
+    async getCanonicalReservation() {
       throw new Error('not used');
+    },
+    async listGuests(input) {
+      return { items: [], syncWatermark: input.updatedSince ?? NOW.toISOString(), nextCursor: null, hasMore: false };
     },
     async listReservations(input) {
       expect(input.limit).toBe(PMS_RECONCILIATION_PAGE_SIZE);
@@ -375,7 +377,6 @@ function workerDependencies(
     createProvider: () => canonical,
     now: () => new Date(NOW),
     // Existing reservation tests isolate the reservation workflow.
-    guestRecoveryStore: { listCandidates: async () => [] },
   };
 }
 
@@ -525,7 +526,7 @@ describe('periodic PMS reservation reconciliation', () => {
     const canonical = provider([
       { items: [item], nextCursor: null, hasMore: false },
     ]);
-    canonical.getReservation = async () => item;
+    canonical.getCanonicalReservation = async () => item;
     const event: PmsWebhookEventClaim = {
       id: 'event-row-1',
       provider: claim.integration.provider,
@@ -534,6 +535,7 @@ describe('periodic PMS reservation reconciliation', () => {
       integrationId: claim.integration.integrationId,
       propertyId: claim.propertyId,
       eventType: 'reservation.updated',
+      sourceType: 'bookings',
       externalResourceId: item.externalId,
       occurredAt: item.updatedAt,
       processingStartedAt: NOW.toISOString(),
@@ -788,78 +790,27 @@ describe('periodic PMS reservation reconciliation', () => {
   });
 });
 
-describe('mapped guest reconciliation recovery', () => {
-  it('recovers missed guest updates without creating directory-only contacts', async () => {
-    const state = new MemoryReconciliationStore();
-    const projections = new MemoryReservationStore();
-    const guestIds = ['guest-1', 'guest-2'];
-    const syncGuest = vi.fn(async () => 'updated' as const);
-    const listCandidates = vi.fn(async () =>
-      guestIds.map((externalGuestId) => ({
-        externalGuestId,
-      }))
+describe('incremental guest reconciliation failures', () => {
+  it('does not advance the reservation watermark if the canonical guest feed fails', async () => {
+    const previous = '2026-09-26T00:00:00.000Z';
+    const state = new MemoryReconciliationStore({ lastReconciledAt: previous });
+    const canonical = provider([{ items: [], nextCursor: null, hasMore: false }]);
+    canonical.listGuests = async () => { throw new Error('temporary upstream failure'); };
+    const result = await runPmsReservationReconciliationWorker(
+      workerDependencies(state, new MemoryReservationStore(), canonical)
     );
-    const result = await runPmsReservationReconciliationWorker({
-      ...workerDependencies(
-        state,
-        projections,
-        provider([{ items: [], nextCursor: null, hasMore: false }])
-      ),
-      guestRecoveryStore: { listCandidates },
-      syncGuest,
-    });
-    expect(result).toMatchObject({ completed: 1, failed: 0, guestsChecked: 2 });
-    expect(listCandidates).toHaveBeenCalledWith(
-      expect.objectContaining({ propertyId: claim.propertyId }),
-      PMS_GUEST_RECOVERY_BATCH_SIZE
-    );
-    expect(syncGuest).toHaveBeenCalledTimes(2);
-    expect(syncGuest).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        externalGuestId: 'guest-1',
-        occurredAt: NOW.toISOString(),
-      }),
-      expect.anything()
-    );
-    expect(state.rows[0].lastReconciledAt).toBe(NOW.toISOString());
-  });
-
-  it('does not advance the watermark when guest recovery fails', async () => {
-    const state = new MemoryReconciliationStore({
-      lastReconciledAt: '2026-09-26T00:00:00.000Z',
-    });
-    const result = await runPmsReservationReconciliationWorker({
-      ...workerDependencies(
-        state,
-        new MemoryReservationStore(),
-        provider([{ items: [], nextCursor: null, hasMore: false }])
-      ),
-      guestRecoveryStore: {
-        listCandidates: async () => [{ externalGuestId: 'guest-1' }],
-      },
-      syncGuest: async () => {
-        throw new Error('temporary upstream failure');
-      },
-    });
     expect(result.failed).toBe(1);
-    expect(state.rows[0].lastReconciledAt).toBe('2026-09-26T00:00:00.000Z');
+    expect(state.rows[0].lastReconciledAt).toBe(previous);
   });
-
-  it('fails safely rather than repeatedly skipping a missing mapping', async () => {
+  it('fails safely if the canonical guest endpoint is absent', async () => {
     const state = new MemoryReconciliationStore();
-    const result = await runPmsReservationReconciliationWorker({
-      ...workerDependencies(
-        state,
-        new MemoryReservationStore(),
-        provider([{ items: [], nextCursor: null, hasMore: false }])
-      ),
-      guestRecoveryStore: {
-        listCandidates: async () => [{ externalGuestId: 'guest-1' }],
-      },
-      syncGuest: async () => 'unmapped' as const,
-    });
+    const canonical = provider([{ items: [], nextCursor: null, hasMore: false }]);
+    delete canonical.listGuests;
+    const result = await runPmsReservationReconciliationWorker(
+      workerDependencies(state, new MemoryReservationStore(), canonical)
+    );
     expect(result.failed).toBe(1);
+    expect(state.rows[0].lastReconciledAt).toBeNull();
   });
 });
 
@@ -904,33 +855,7 @@ describe('durable reconciliation slices', () => {
     expect(state.rows[0].lastReconciledAt).toBe('2026-09-28T10:00:00.000Z');
     expect(state.rows[0].claim.checkpoint).toBeNull();
   });
-  it('resumes guest recovery without fetching completed reservation pages again', async () => {
-    const state = new MemoryReconciliationStore();
-    const listReservations = vi.fn(
-      provider([{ items: [], nextCursor: null, hasMore: false }])
-        .listReservations
-    );
-    const syncGuest = vi.fn(async () => 'updated' as const);
-    const deps = {
-      ...workerDependencies(state, new MemoryReservationStore(), {
-        ...provider([]),
-        listReservations,
-      }),
-      guestRecoveryStore: {
-        listCandidates: async () =>
-          Array.from({ length: 6 }, (_, i) => ({
-            externalGuestId: 'guest-' + i,
-          })),
-      },
-      syncGuest,
-    };
-    expect((await runPmsReservationReconciliationWorker(deps)).yielded).toBe(1);
-    expect((await runPmsReservationReconciliationWorker(deps)).completed).toBe(
-      1
-    );
-    expect(listReservations).toHaveBeenCalledOnce();
-    expect(syncGuest).toHaveBeenCalledTimes(6);
-  });
+
 });
 
 describe('incremental guest recovery', () => {

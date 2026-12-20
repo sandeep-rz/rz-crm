@@ -23,7 +23,7 @@ const NOW = new Date('2026-09-28T12:00:00.000Z');
 
 const reservation: PmsReservation = {
   externalId: 'reservation-1',
-  sourceType: 'pms_bookings',
+  sourceType: 'bookings',
   externalPropertyId: '22008',
   externalListingId: 'listing-1',
   reservationCode: 'RZ-1',
@@ -58,6 +58,7 @@ const claim: PmsWebhookEventClaim = {
   integrationId: 'integration-1',
   propertyId: 'property-1',
   eventType: 'reservation.confirmed',
+  sourceType: 'bookings',
   externalResourceId: reservation.externalId,
   occurredAt: '2026-09-28T11:00:00.000Z',
   processingStartedAt: NOW.toISOString(),
@@ -245,7 +246,7 @@ class MemoryReservationStore implements PmsReservationSyncStore {
 }
 
 function providerFor(value: PmsReservation | Error) {
-  const getReservation = vi.fn(async () => {
+  const getCanonicalReservation = vi.fn(async () => {
     if (value instanceof Error) throw value;
     return value;
   });
@@ -253,9 +254,9 @@ function providerFor(value: PmsReservation | Error) {
     provider: 'rukiye_zara',
     getProperty: vi.fn(),
     listReservations: vi.fn(),
-    getReservation,
+    getCanonicalReservation,
   } as unknown as PmsProvider;
-  return { provider, getReservation };
+  return { provider, getCanonicalReservation };
 }
 
 function dependencies(
@@ -278,6 +279,19 @@ function dependencies(
 }
 
 describe('PMS webhook event processor', () => {
+  it.each(['pms_bookings', undefined])('ignores obsolete source %s without fetching or projecting', async (sourceType) => {
+    const events = new MemoryEventStore();
+    const projections = new MemoryReservationStore();
+    const canonical = providerFor(reservation);
+    const result = await processPmsWebhookEvent(
+      { ...claim, sourceType },
+      dependencies(events, projections, canonical.provider)
+    );
+    expect(result.status).toBe('ignored');
+    expect(canonical.getCanonicalReservation).not.toHaveBeenCalled();
+    expect(projections.reservations).toHaveLength(0);
+  });
+
   it('fetches and processes reservation.confirmed from the canonical provider', async () => {
     const events = new MemoryEventStore();
     const projections = new MemoryReservationStore();
@@ -294,10 +308,11 @@ describe('PMS webhook event processor', () => {
     );
 
     expect(result.status).toBe('processed');
-    expect(canonical.getReservation).toHaveBeenCalledWith({
+    expect(canonical.getCanonicalReservation).toHaveBeenCalledWith({
       integration: context.integration,
       externalPropertyId: '22008',
       externalReservationId: 'reservation-1',
+      sourceType: 'bookings',
     });
     expect(events.processed).toEqual([claim.id]);
     expect(scheduleAutomations).toHaveBeenCalledWith({
@@ -372,7 +387,7 @@ describe('PMS webhook event processor', () => {
     ]);
 
     expect(results.reduce((total, item) => total + item.claimed, 0)).toBe(1);
-    expect(canonical.getReservation).toHaveBeenCalledOnce();
+    expect(canonical.getCanonicalReservation).toHaveBeenCalledOnce();
     expect(projections.reservations).toHaveLength(1);
   });
 
@@ -482,7 +497,7 @@ describe('PMS webhook event processor', () => {
 
     expect(result.status).toBe('ignored');
     expect(events.ignored).toEqual([claim.id]);
-    expect(canonical.getReservation).not.toHaveBeenCalled();
+    expect(canonical.getCanonicalReservation).not.toHaveBeenCalled();
     expect(projections.reservations).toHaveLength(0);
   });
 
@@ -501,7 +516,7 @@ describe('PMS webhook event processor', () => {
 
     expect(result).toMatchObject({ status: 'failed', retryable: false });
     expect(events.failures.get(claim.id)?.error).toContain('invalid_mapping');
-    expect(canonical.getReservation).not.toHaveBeenCalled();
+    expect(canonical.getCanonicalReservation).not.toHaveBeenCalled();
   });
 
   it('continues processing the batch after one event fails', async () => {
@@ -550,7 +565,7 @@ describe('guest.updated event dispatch', () => {
       },
       canonical.provider
     );
-    expect(canonical.getReservation).not.toHaveBeenCalled();
+    expect(canonical.getCanonicalReservation).not.toHaveBeenCalled();
     expect(scheduleAutomations).not.toHaveBeenCalled();
     expect(events.processed).toEqual([claim.id]);
   });

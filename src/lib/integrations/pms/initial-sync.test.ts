@@ -120,7 +120,7 @@ function provider(pages: PmsReservationPage[]): PmsProvider {
     async getProperty() {
       throw new Error('not used');
     },
-    async getReservation() {
+    async getCanonicalReservation() {
       throw new Error('not used');
     },
     async listReservations(input) {

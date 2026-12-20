@@ -130,10 +130,14 @@ export async function loadReservationAutomationContext(
     historical_alias: Boolean(reservation.canonical_reservation_id),
     guest_identity_unresolved:
       reservation.metadata?.canonical_identity_pending === true ||
-      (reservation.metadata?.source_type === 'pms_reservations' &&
+      ((reservation.metadata?.source_type === 'pms_reservations' ||
+        reservation.metadata?.source_type === 'reservations') &&
         reservation.metadata?.guest_resolution !== 'resolved'),
     reservation_id: reservation.id as string,
-    external_reservation_id: reservation.external_reservation_id as string,
+    external_reservation_id:
+      reservation.metadata?.source_type === 'reservations'
+        ? reservation.external_reservation_id.replace(/^rz-parent:/, '')
+        : reservation.external_reservation_id,
     reservation_reference: reservation.reservation_code as string | null,
     account_id: reservation.account_id as string,
     contact_id: reservation.contact_id as string | null,

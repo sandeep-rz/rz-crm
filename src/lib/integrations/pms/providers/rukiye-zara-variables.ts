@@ -21,7 +21,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function rzVariableContext(context: ConnectedVariableContext) {
   // These are the exact source strings emitted by the canonical reservation API.
   const sourceType =
-    context.sourceType === 'bookings'
+    context.sourceType === 'bookings' || context.sourceType === 'reservations'
       ? 'rz_booking'
       : context.sourceType === 'pms_bookings' ||
           context.sourceType === 'pms_reservations'
@@ -34,6 +34,9 @@ export function rzVariableContext(context: ConnectedVariableContext) {
     );
   return {
     source_type: sourceType,
+    ...(context.sourceType === 'reservations'
+      ? { identity_kind: 'reservation' }
+      : {}),
     source_record_id: context.externalReservationId,
   };
 }
@@ -85,6 +88,7 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
       !object(data.context) ||
       data.context.source_type !== source.source_type ||
       data.context.source_record_id !== source.source_record_id ||
+      data.context.identity_kind !== source.identity_kind ||
       !object(data.values)
     )
       throw invalid();
@@ -111,7 +115,7 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
 
   private async resolveLinkCapabilities(
     context: ConnectedVariableContext,
-    source: { source_type: string; source_record_id: string },
+    source: ReturnType<typeof rzVariableContext>,
     keys: string[]
   ): Promise<Record<string, ConnectedVariableValue>> {
     const data = await this.client.post<unknown>(
@@ -133,6 +137,7 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
       !object(data.context) ||
       data.context.source_type !== source.source_type ||
       data.context.source_record_id !== source.source_record_id ||
+      data.context.identity_kind !== source.identity_kind ||
       data.context.external_account_id !== context.externalAccountId ||
       data.context.external_property_id !== context.externalPropertyId ||
       !object(data.values)

@@ -20,6 +20,23 @@ export interface PmsReservation {
   externalId: string;
   sourceVersion?: string;
   canonicalAliases?: string[];
+  commercialRooms?: Array<{
+    bookingId: string;
+    listingId: string;
+    status: string;
+    checkIn: string | null;
+    checkOut: string | null;
+    assignedUnitId: string | null;
+    rateAddonId: string | null;
+    adults: number | null;
+    children: number | null;
+    infants: number | null;
+    pets: number | null;
+    totalAmount: number | null;
+    paidAmount: number | null;
+    balanceDue: number | null;
+    refundAmount: number | null;
+  }>;
   retiredGuestIds?: string[];
   guestResolution?: 'resolved' | 'unresolved';
   sourceType: string;
@@ -151,6 +168,7 @@ export interface PmsProvider {
   }): Promise<PmsReservationPage>;
   getCanonicalReservation?(input: {
     integration: PmsIntegrationContext;
+    sourceType?: string;
     externalPropertyId: string;
     externalReservationId: string;
   }): Promise<PmsReservation>;

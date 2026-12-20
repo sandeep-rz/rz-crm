@@ -690,6 +690,46 @@ describe('atomic canonical production store', () => {
     );
     expect(result.contactId).toBe('existing-contact');
   });
+  it('uses a different projection key if a native booking has the same UUID', async () => {
+    const sharedId = '00000000-0000-4000-8000-000000000001';
+    const rpc = vi.fn().mockResolvedValue({
+      data: {
+        id: 'parent',
+        contactId: null,
+        contactCreated: false,
+        externalGuestMapped: false,
+        skippedStale: false,
+      },
+      error: null,
+    });
+    const db = new SupabasePmsReservationSyncStore({
+      rpc,
+    } as unknown as SupabaseClient);
+    await syncPmsReservation(
+      {
+        accountId: 'account-a',
+        integration,
+        property,
+        reservation: {
+          ...reservation,
+          externalId: sharedId,
+          sourceType: 'reservations',
+          sourceVersion: '2',
+          canonicalAliases: ['00000000-0000-4000-8000-000000000002'],
+        },
+      },
+      db
+    );
+    expect(rpc).toHaveBeenCalledWith(
+      'crm_sync_canonical_projection_v3',
+      expect.objectContaining({
+        p_row: expect.objectContaining({
+          external_reservation_id: 'rz-parent:' + sharedId,
+        }),
+        p_child_ids: ['00000000-0000-4000-8000-000000000002'],
+      })
+    );
+  });
   it('does not infer a country from a legacy national-format number', async () => {
     const db = store();
     await syncPmsReservation(

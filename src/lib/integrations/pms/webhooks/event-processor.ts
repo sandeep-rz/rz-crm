@@ -256,20 +256,24 @@ export async function processPmsWebhookEvent(
 
     const canonicalParent =
       event.sourceType === 'pms_reservations' ||
-      event.sourceType === 'pms_bookings';
+      event.sourceType === 'pms_bookings' ||
+      event.sourceType === 'reservations';
     if (canonicalParent && !provider.getCanonicalReservation) {
       throw new PmsWebhookEventProcessingError(
         'invalid_resource',
         'Canonical provider is unavailable.'
       );
     }
-    const fetchReservation = canonicalParent
-      ? provider.getCanonicalReservation!.bind(provider)
-      : provider.getReservation.bind(provider);
+    const fetchReservation =
+      (canonicalParent || event.sourceType === 'bookings') &&
+      provider.getCanonicalReservation
+        ? provider.getCanonicalReservation!.bind(provider)
+        : provider.getReservation.bind(provider);
     const reservation = await fetchReservation({
       integration: context.integration,
       externalPropertyId: context.property.externalPropertyId,
       externalReservationId: event.externalResourceId,
+      ...(event.sourceType ? { sourceType: event.sourceType } : {}),
     });
 
     if (
@@ -534,22 +538,31 @@ export class SupabasePmsWebhookEventStore implements PmsWebhookEventStore {
             throw new PmsWebhookEventStoreError('Event source lookup failed.');
           const payload = persisted.payload as {
             source?: { type?: unknown; id?: unknown };
-            data?: { source_version?: unknown };
+            data?: { source_version?: unknown; identity_kind?: unknown };
           } | null;
           const version = payload?.data?.source_version;
           const sourceVersion =
             typeof version === 'string' && /^[1-9]\d{0,18}$/.test(version)
               ? version
               : undefined;
-          return {
-            ...row,
-            sourceVersion,
-            sourceType:
-              payload?.source?.id === row.external_resource_id &&
-              typeof payload?.source?.type === 'string'
-                ? payload.source.type
-                : undefined,
-          };
+          const source =
+            payload?.source?.id === row.external_resource_id
+              ? payload?.source?.type
+              : undefined;
+          const kind = payload?.data?.identity_kind;
+          const sourceType =
+            source === 'rz_booking'
+              ? kind === 'reservation'
+                ? 'reservations'
+                : 'bookings'
+              : source === 'pms_booking' && kind === 'reservation'
+                ? 'pms_reservations'
+                : source === 'pms_booking'
+                  ? 'pms_bookings'
+                  : typeof source === 'string'
+                    ? source
+                    : undefined;
+          return { ...row, sourceVersion, sourceType };
         }
       )
     );

@@ -27,6 +27,22 @@ const h = vi.hoisted(() => ({
   automation: {} as Automation,
 }));
 vi.mock('server-only', () => ({}));
+vi.mock('./pms-context', async (original) => ({
+  ...(await original<typeof import('./pms-context')>()),
+  loadReservationAutomationContext: async (
+    reservationId: string,
+    accountId: string
+  ) =>
+    reservationId === 'canonical-reservation' && accountId === 'account'
+      ? {
+          reservation_id: reservationId,
+          reservation_status: 'confirmed',
+          reservation_updated_at: 'version',
+          contact_id: 'recipient',
+          source_type: 'bookings',
+        }
+      : null,
+}));
 vi.mock('@/lib/webhooks/ssrf', () => ({ isDeliverableUrl: async () => true }));
 vi.mock('@/lib/whatsapp/meta-template-payload', async (original) => {
   const real =
@@ -174,6 +190,7 @@ const args = () =>
     context: {
       reservation: {
         reservation_id: 'canonical-reservation',
+        reservation_updated_at: 'version',
         external_reservation_id: 'external-not-canonical',
         property_id: 'property-not-reservation',
       } as never,

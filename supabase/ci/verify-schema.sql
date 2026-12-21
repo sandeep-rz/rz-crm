@@ -153,6 +153,31 @@ BEGIN
     RAISE EXCEPTION 'Response metrics must be authenticated and RLS scoped (migration 88)';
   END IF;
 
+  -- Verify the two timestamped migrations were really recorded by the CLI.
+  IF (SELECT count(*) FROM supabase_migrations.schema_migrations
+      WHERE version IN ('20261220175608', '20261221120000')) <> 2 THEN
+    RAISE EXCEPTION 'CRM timestamped migration history is incomplete';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class
+    WHERE oid = to_regclass('public.pms_property_credentials') AND relrowsecurity
+  ) OR EXISTS (
+    SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r(role_name)
+    WHERE has_table_privilege(r.role_name, 'public.pms_property_credentials',
+      'SELECT, INSERT, UPDATE, DELETE')
+  ) OR EXISTS (
+    SELECT 1 FROM unnest(ARRAY[
+      'public.store_managed_pms_key(uuid,uuid,uuid,text,text,uuid,uuid,uuid,timestamptz,text)',
+      'public.read_managed_pms_key(uuid,uuid,text,text)'
+    ]::regprocedure[]) AS f(fn)
+    WHERE has_function_privilege('anon', f.fn, 'EXECUTE')
+      OR has_function_privilege('authenticated', f.fn, 'EXECUTE')
+      OR NOT has_function_privilege('service_role', f.fn, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'Managed PMS credential security boundary is missing';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

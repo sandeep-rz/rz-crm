@@ -50,24 +50,11 @@ jobs:
           # bump in a PR, not a Tuesday where main goes red.
           version: 2.113.0
 
-      - name: Start Postgres
-        run: supabase db start
-
-      # `db start` already applies the migrations on a cold volume, but
-      # only on a cold volume — it is a no-op against a database that
-      # already exists. `db reset` drops and rebuilds unconditionally,
-      # so this step, not the one above, is the guarantee that every
-      # migration ran in filename order against nothing. It fails on the
-      # first statement Postgres rejects. --no-seed because there is no
-      # seed script and this is about schema, not data.
-      - name: Replay every migration from scratch
-        run: supabase db reset --local --no-seed
-
-      # The existing filename order places 100_ before 57_. Apply the
-      # reviewed forward migration after the baseline without renumbering history.
-      - name: Apply CRM canonical reservation migration after the baseline
-        run: |
-          docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/post-migrations/100_commercial_reservation_crm_parity.sql
+      # The historical 54–99 filenames sort after timestamped migrations.
+      # Replay the original baseline first, then push timestamped migrations
+      # through the CLI so their migration history is tested too.
+      - name: Replay baseline and timestamped migrations
+        run: bash supabase/ci/replay-migrations.sh
 
       - name: Remove the unused rotating guest reconciliation RPC
         run: |

@@ -4,8 +4,10 @@ import type { ManagedCredentialScope } from './managed-credential';
 // Correlation identifiers are safe to retain; never retain response body or credentials.
 function providerRequestId(response: Response): string | undefined {
   const id = response.headers.get('x-request-id');
-  return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-    ? id : undefined;
+  return id &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    ? id
+    : undefined;
 }
 
 export interface PmsHttpClientOptions {

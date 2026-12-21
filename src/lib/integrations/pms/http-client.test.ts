@@ -63,16 +63,33 @@ describe('integration response contract', () => {
     const client = new PmsHttpClient({
       baseUrl: 'https://pms.example.test',
       loadKey: async () => 'rzi_' + 'a'.repeat(64),
-      fetchImpl: async () => Response.json({
-        error: { code: 'access_denied', message: 'Do not propagate this raw body' },
-        meta: { api_version: 'v1', request_id: requestId }
-      }, { status: 403, headers: { 'X-Request-Id': requestId } }),
+      fetchImpl: async () =>
+        Response.json(
+          {
+            error: {
+              code: 'access_denied',
+              message: 'Do not propagate this raw body',
+            },
+            meta: { api_version: 'v1', request_id: requestId },
+          },
+          { status: 403, headers: { 'X-Request-Id': requestId } }
+        ),
     });
-    await expect(client.post('/property/a', {}, scope('a'))).rejects.toMatchObject({
-      code: 'access_denied', diagnostics: { httpStatus: 403, providerCode: 'access_denied', requestId }
+    await expect(
+      client.post('/property/a', {}, scope('a'))
+    ).rejects.toMatchObject({
+      code: 'access_denied',
+      diagnostics: {
+        httpStatus: 403,
+        providerCode: 'access_denied',
+        requestId,
+      },
     });
-    await expect(client.get('/property/a', undefined, scope('a'))).rejects.toMatchObject({
-      code: 'access_denied', diagnostics: { httpStatus: 403, requestId }
+    await expect(
+      client.get('/property/a', undefined, scope('a'))
+    ).rejects.toMatchObject({
+      code: 'access_denied',
+      diagnostics: { httpStatus: 403, requestId },
     });
   });
 });

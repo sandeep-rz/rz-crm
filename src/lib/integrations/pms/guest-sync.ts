@@ -90,7 +90,10 @@ export async function syncPmsGuestContact(
   let explicitlyCleared: boolean;
   if (sharedPms) {
     if (!provider.getGuest)
-      throw new PmsGuestSyncError('Canonical guest endpoint unavailable.', 'invalid_guest');
+      throw new PmsGuestSyncError(
+        'Canonical guest endpoint unavailable.',
+        'invalid_guest'
+      );
     const guest = await provider.getGuest({
       integration: input.integration,
       externalPropertyId: input.externalPropertyId,

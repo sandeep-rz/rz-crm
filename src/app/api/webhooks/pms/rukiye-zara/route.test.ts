@@ -315,4 +315,3 @@ describe('POST /api/webhooks/pms/rukiye-zara', () => {
     expect(h.processEvent).not.toHaveBeenCalled();
   });
 });
-

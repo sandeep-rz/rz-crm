@@ -80,14 +80,21 @@ function harness(reservation: PmsReservation = fixture()) {
 describe('PMS guest.updated contact sync', () => {
   it('rejects the obsolete room-level guest mapping without fallback', async () => {
     const h = harness();
-    h.findLinkedReservation.mockResolvedValue({ externalId: 'room-1', sourceType: 'pms_bookings' });
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe('unmapped');
+    h.findLinkedReservation.mockResolvedValue({
+      externalId: 'room-1',
+      sourceType: 'pms_bookings',
+    });
+    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
+      'unmapped'
+    );
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).not.toHaveBeenCalled();
   });
   it('does not fall back to a reservation read for a shared guest', async () => {
     const h = harness();
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).rejects.toMatchObject({ code: 'invalid_guest' });
+    await expect(
+      syncPmsGuestContact(ctx, h.provider, h.store)
+    ).rejects.toMatchObject({ code: 'invalid_guest' });
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
   });
 
@@ -144,7 +151,10 @@ describe('PMS guest.updated contact sync', () => {
 
   it('updates only a mapped contact from a canonical reservation; no automations', async () => {
     const h = harness();
-    h.findLinkedReservation.mockResolvedValue({ externalId: 'reservation-1', sourceType: 'bookings' });
+    h.findLinkedReservation.mockResolvedValue({
+      externalId: 'reservation-1',
+      sourceType: 'bookings',
+    });
     await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
       'updated'
     );
@@ -174,7 +184,10 @@ describe('PMS guest.updated contact sync', () => {
 
   it('rejects a reservation that now belongs to a different guest', async () => {
     const h = harness(fixture({ externalId: 'other-guest' }));
-    h.findLinkedReservation.mockResolvedValue({ externalId: 'reservation-1', sourceType: 'bookings' });
+    h.findLinkedReservation.mockResolvedValue({
+      externalId: 'reservation-1',
+      sourceType: 'bookings',
+    });
     await expect(
       syncPmsGuestContact(ctx, h.provider, h.store)
     ).rejects.toMatchObject({
@@ -185,7 +198,10 @@ describe('PMS guest.updated contact sync', () => {
 
   it('does not erase an E.164 CRM phone when PMS only has an unqualified local number', async () => {
     const h = harness(fixture({ phone: '9876543210' }));
-    h.findLinkedReservation.mockResolvedValue({ externalId: 'reservation-1', sourceType: 'bookings' });
+    h.findLinkedReservation.mockResolvedValue({
+      externalId: 'reservation-1',
+      sourceType: 'bookings',
+    });
     await syncPmsGuestContact(ctx, h.provider, h.store);
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({ phone: null })
@@ -194,7 +210,10 @@ describe('PMS guest.updated contact sync', () => {
 
   it('passes an explicit phone clear to the version-checked RPC', async () => {
     const h = harness(fixture({ phone: null }));
-    h.findLinkedReservation.mockResolvedValue({ externalId: 'reservation-1', sourceType: 'bookings' });
+    h.findLinkedReservation.mockResolvedValue({
+      externalId: 'reservation-1',
+      sourceType: 'bookings',
+    });
     await syncPmsGuestContact(ctx, h.provider, h.store);
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({ phone: '' })
@@ -233,7 +252,11 @@ describe('incremental PMS guest snapshots', () => {
     expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('updated');
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalledWith(
-      expect.objectContaining({ occurredAt: guest.updatedAt, sourceVersion: true, phone: '' })
+      expect.objectContaining({
+        occurredAt: guest.updatedAt,
+        sourceVersion: true,
+        phone: '',
+      })
     );
   });
   it('does not mutate an unrelated or unmapped guest', async () => {

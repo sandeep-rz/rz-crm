@@ -24,7 +24,12 @@ import { POST } from './route';
 const KEY_ID = '4c621815-f779-4011-b954-60c82941c09b';
 const RAW_SECRET = 'rz-pms-test-secret-never-log-this';
 const BODY = {
-  credential:{client_id:'11111111-1111-4111-8111-111111111112',key_id:'11111111-1111-4111-8111-111111111113',issued_at:'2026-12-21T00:00:00Z',api_key:'rzi_'+'a'.repeat(64)},
+  credential: {
+    client_id: '11111111-1111-4111-8111-111111111112',
+    key_id: '11111111-1111-4111-8111-111111111113',
+    issued_at: '2026-12-21T00:00:00Z',
+    api_key: 'rzi_' + 'a'.repeat(64),
+  },
   installation_id: '11111111-1111-4111-8111-111111111111',
   external_account_id: 'host-74115',
   owner: {
@@ -57,16 +62,20 @@ function request(
 }
 
 beforeEach(() => {
-  h.rpc.mockImplementation(async (name:string) => name==="store_managed_pms_key"?{data:true,error:null}:({
-    data: [
-      {
-        credential_id: '22222222-2222-4222-8222-222222222222',
-        provider: 'rukiye_zara',
-        scopes: ['provision'],
-      },
-    ],
-    error: null,
-  }));
+  h.rpc.mockImplementation(async (name: string) =>
+    name === 'store_managed_pms_key'
+      ? { data: true, error: null }
+      : {
+          data: [
+            {
+              credential_id: '22222222-2222-4222-8222-222222222222',
+              provider: 'rukiye_zara',
+              scopes: ['provision'],
+            },
+          ],
+          error: null,
+        }
+  );
   h.provision.mockResolvedValue({
     ok: true,
     provider: 'rukiye_zara',
@@ -81,7 +90,12 @@ beforeEach(() => {
 
 describe('POST /api/integrations/rukiye-zara/provision', () => {
   it('rejects retired hospitality fields before provisioning', async () => {
-    const response=await POST(request({...BODY,communicationSnapshot:{wifi_password:'never-store'}}));
+    const response = await POST(
+      request({
+        ...BODY,
+        communicationSnapshot: { wifi_password: 'never-store' },
+      })
+    );
     expect(response.status).toBe(400);
     expect(h.provision).not.toHaveBeenCalled();
   });
@@ -151,7 +165,7 @@ describe('POST /api/integrations/rukiye-zara/provision', () => {
     const response = await POST(request());
 
     expect(response.status).toBe(200);
-    const {credential: _credential,...expectedBody}=BODY;
+    const { credential: _credential, ...expectedBody } = BODY;
     expect(h.provision).toHaveBeenCalledWith({
       ...expectedBody,
       owner: { ...BODY.owner, email: 'owner@example.com' },
@@ -180,4 +194,3 @@ describe('POST /api/integrations/rukiye-zara/provision', () => {
     expect(responseText).not.toContain('sensitive');
   });
 });
-

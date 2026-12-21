@@ -279,18 +279,21 @@ function dependencies(
 }
 
 describe('PMS webhook event processor', () => {
-  it.each(['pms_bookings', undefined])('ignores obsolete source %s without fetching or projecting', async (sourceType) => {
-    const events = new MemoryEventStore();
-    const projections = new MemoryReservationStore();
-    const canonical = providerFor(reservation);
-    const result = await processPmsWebhookEvent(
-      { ...claim, sourceType },
-      dependencies(events, projections, canonical.provider)
-    );
-    expect(result.status).toBe('ignored');
-    expect(canonical.getCanonicalReservation).not.toHaveBeenCalled();
-    expect(projections.reservations).toHaveLength(0);
-  });
+  it.each(['pms_bookings', undefined])(
+    'ignores obsolete source %s without fetching or projecting',
+    async (sourceType) => {
+      const events = new MemoryEventStore();
+      const projections = new MemoryReservationStore();
+      const canonical = providerFor(reservation);
+      const result = await processPmsWebhookEvent(
+        { ...claim, sourceType },
+        dependencies(events, projections, canonical.provider)
+      );
+      expect(result.status).toBe('ignored');
+      expect(canonical.getCanonicalReservation).not.toHaveBeenCalled();
+      expect(projections.reservations).toHaveLength(0);
+    }
+  );
 
   it('fetches and processes reservation.confirmed from the canonical provider', async () => {
     const events = new MemoryEventStore();

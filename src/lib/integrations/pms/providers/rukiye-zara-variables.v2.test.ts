@@ -218,4 +218,3 @@ describe('RZ-PMS capability contract v2', () => {
     expect(urls).toHaveLength(2);
   });
 });
-

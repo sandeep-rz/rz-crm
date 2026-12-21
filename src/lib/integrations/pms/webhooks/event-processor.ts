@@ -260,13 +260,21 @@ export async function processPmsWebhookEvent(
       sourceType !== 'pms_reservations' &&
       sourceType !== 'reservations'
     ) {
-      await store.markIgnored(event, now().toISOString(), 'Unsupported canonical reservation identity.');
+      await store.markIgnored(
+        event,
+        now().toISOString(),
+        'Unsupported canonical reservation identity.'
+      );
       return { eventId: event.id, status: 'ignored' };
     }
     const canonicalParent = sourceType !== 'bookings';
     // Do not fetch or project old/unversioned parent events.
     if (canonicalParent && !event.sourceVersion) {
-      await store.markIgnored(event, now().toISOString(), 'Missing canonical parent source version.');
+      await store.markIgnored(
+        event,
+        now().toISOString(),
+        'Missing canonical parent source version.'
+      );
       return { eventId: event.id, status: 'ignored' };
     }
     const reservation = await provider.getCanonicalReservation({

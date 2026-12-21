@@ -18,8 +18,10 @@ export class PmsHttpClient {
     this.baseUrl = (options.baseUrl ?? process.env.RZ_PMS_API_BASE_URL ?? '')
       .trim()
       .replace(/\/$/, '');
-    this.loadKey = options.loadKey ?? (async scope =>
-      (await import('./managed-credential')).loadManagedPmsKey(scope));
+    this.loadKey =
+      options.loadKey ??
+      (async (scope) =>
+        (await import('./managed-credential')).loadManagedPmsKey(scope));
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 10_000;
     if (!this.baseUrl) {
@@ -64,7 +66,11 @@ export class PmsHttpClient {
     });
     const request = async () => {
       const key = await this.loadKey(scope);
-      if (!/^rzi_[0-9a-f]{64}$/.test(key)) throw new PmsProviderError('authentication','Invalid managed PMS key.');
+      if (!/^rzi_[0-9a-f]{64}$/.test(key))
+        throw new PmsProviderError(
+          'authentication',
+          'Invalid managed PMS key.'
+        );
       let response: Response;
       try {
         response = await this.fetchImpl(url, {
@@ -185,7 +191,11 @@ export class PmsHttpClient {
   }
 
   /** Runtime POST deadline covers response headers AND body consumption, without retries. */
-  async post<T>(path: string, body: unknown, scope: ManagedCredentialScope): Promise<T> {
+  async post<T>(
+    path: string,
+    body: unknown,
+    scope: ManagedCredentialScope
+  ): Promise<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
@@ -198,7 +208,11 @@ export class PmsHttpClient {
     });
     const request = async () => {
       const key = await this.loadKey(scope);
-      if (!/^rzi_[0-9a-f]{64}$/.test(key)) throw new PmsProviderError('authentication','Invalid managed PMS key.');
+      if (!/^rzi_[0-9a-f]{64}$/.test(key))
+        throw new PmsProviderError(
+          'authentication',
+          'Invalid managed PMS key.'
+        );
       let response: Response;
       try {
         response = await this.fetchImpl(
@@ -213,7 +227,7 @@ export class PmsHttpClient {
             body: JSON.stringify(body),
             signal: controller.signal,
             cache: 'no-store',
-          redirect: 'error',
+            redirect: 'error',
           }
         );
       } catch {
@@ -246,4 +260,3 @@ export class PmsHttpClient {
     }
   }
 }
-

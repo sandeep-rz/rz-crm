@@ -289,7 +289,11 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
           limit: input.limit,
           cursor: input.cursor ?? undefined,
           updated_since: input.updatedSince ?? undefined,
-        }, { integration: input.integration, externalPropertyId: input.externalPropertyId }
+        },
+        {
+          integration: input.integration,
+          externalPropertyId: input.externalPropertyId,
+        }
       )
     );
     const validTime = (v: unknown): v is string =>
@@ -359,7 +363,8 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     };
   }
   async getGuest({
-    integration, externalPropertyId,
+    integration,
+    externalPropertyId,
     externalGuestId,
   }: {
     integration: PmsIntegrationContext;
@@ -368,7 +373,9 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
   }): Promise<PmsGuestProfile> {
     const response = record(
       await this.client.get(
-        `/v1/public/properties/${encodeURIComponent(externalPropertyId)}/guests/${encodeURIComponent(externalGuestId)}`, undefined, {integration,externalPropertyId}
+        `/v1/public/properties/${encodeURIComponent(externalPropertyId)}/guests/${encodeURIComponent(externalGuestId)}`,
+        undefined,
+        { integration, externalPropertyId }
       )
     );
     const guest = record(response.data);
@@ -413,18 +420,22 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     };
   }
   async getProperty({
-    integration, externalPropertyId,
+    integration,
+    externalPropertyId,
   }: {
     integration: PmsIntegrationContext;
     externalPropertyId: string;
   }) {
     const response = await this.client.get<{ data: unknown }>(
-      `/v1/public/properties/${encodeURIComponent(externalPropertyId)}`, undefined, {integration,externalPropertyId}
+      `/v1/public/properties/${encodeURIComponent(externalPropertyId)}`,
+      undefined,
+      { integration, externalPropertyId }
     );
     return propertyFrom(record(response).data);
   }
   async listReservations({
-    integration, externalPropertyId,
+    integration,
+    externalPropertyId,
     limit,
     cursor,
     updatedSince,
@@ -450,7 +461,8 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
           limit: Math.min(limit ?? 100, 100),
           cursor: cursor ?? undefined,
           updated_since: updatedSince ?? undefined,
-        }, {integration,externalPropertyId}
+        },
+        { integration, externalPropertyId }
       )
     );
     const data = response.data;
@@ -495,7 +507,8 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     };
   }
   async getCanonicalReservation({
-    integration, externalPropertyId,
+    integration,
+    externalPropertyId,
     externalReservationId,
     sourceType,
   }: {
@@ -520,7 +533,8 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     const response = record(
       await this.client.get(
         `/v1/public/properties/${encodeURIComponent(externalPropertyId)}/reservations/${encodeURIComponent(externalReservationId)}`,
-        selector, {integration,externalPropertyId}
+        selector,
+        { integration, externalPropertyId }
       )
     );
     if (response.contract_version !== 'v2')
@@ -541,4 +555,3 @@ export class RukiyeZaraPmsProvider implements PmsProvider {
     return reservation;
   }
 }
-

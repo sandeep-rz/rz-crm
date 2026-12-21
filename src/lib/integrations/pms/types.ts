@@ -119,11 +119,7 @@ export function validateProvisionRequest(value: unknown): ValidationResult {
     return { success: false, message: 'Owner contains unsupported fields.' };
   }
   if (
-    !hasOnlyKeys(value.property, [
-      'external_property_id',
-      'name',
-      'timezone',
-    ])
+    !hasOnlyKeys(value.property, ['external_property_id', 'name', 'timezone'])
   ) {
     return { success: false, message: 'Property contains unsupported fields.' };
   }
@@ -257,4 +253,3 @@ export function validateProvisionRequest(value: unknown): ValidationResult {
     },
   };
 }
-

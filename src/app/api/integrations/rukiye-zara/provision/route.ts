@@ -32,16 +32,44 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!body || typeof body !== 'object' || Array.isArray(body)) return errorResponse('invalid_request','Invalid provisioning body.',400);
-    const { credential, ...provisionBody } = body as Record<string,unknown>;
-    if (!credential || typeof credential !== 'object' || Array.isArray(credential)) return errorResponse('invalid_request','Managed credential is required.',400);
-    const c = credential as Record<string,unknown>;
-    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (Object.keys(c).some(k=>!['client_id','key_id','issued_at','api_key'].includes(k)) ||
-      typeof c.client_id!=='string'||!uuid.test(c.client_id)||typeof c.key_id!=='string'||!uuid.test(c.key_id)||
-      typeof c.issued_at!=='string'||!Number.isFinite(Date.parse(c.issued_at))||
-      typeof c.api_key!=='string'||!/^rzi_[0-9a-f]{64}$/.test(c.api_key))
-      return errorResponse('invalid_request','Invalid managed credential.',400);
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return errorResponse(
+        'invalid_request',
+        'Invalid provisioning body.',
+        400
+      );
+    const { credential, ...provisionBody } = body as Record<string, unknown>;
+    if (
+      !credential ||
+      typeof credential !== 'object' ||
+      Array.isArray(credential)
+    )
+      return errorResponse(
+        'invalid_request',
+        'Managed credential is required.',
+        400
+      );
+    const c = credential as Record<string, unknown>;
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (
+      Object.keys(c).some(
+        (k) => !['client_id', 'key_id', 'issued_at', 'api_key'].includes(k)
+      ) ||
+      typeof c.client_id !== 'string' ||
+      !uuid.test(c.client_id) ||
+      typeof c.key_id !== 'string' ||
+      !uuid.test(c.key_id) ||
+      typeof c.issued_at !== 'string' ||
+      !Number.isFinite(Date.parse(c.issued_at)) ||
+      typeof c.api_key !== 'string' ||
+      !/^rzi_[0-9a-f]{64}$/.test(c.api_key)
+    )
+      return errorResponse(
+        'invalid_request',
+        'Invalid managed credential.',
+        400
+      );
     const validation = validateProvisionRequest(provisionBody);
     if (!validation.success || !validation.data) {
       return errorResponse(
@@ -52,14 +80,28 @@ export async function POST(request: Request) {
     }
 
     const result = await provisionRukiyeZara(validation.data);
-    const {data,error}=await supabaseAdmin().rpc('store_managed_pms_key',{
-      p_property_id:result.crm_property_id,p_integration_id:result.integration_id,p_account_id:result.workspace_id,
-      p_external_account_id:result.external_account_id,p_external_property_id:result.external_property_id,
-      p_installation_id:validation.data.installation_id,p_client_id:c.client_id,p_key_id:c.key_id,
-      p_issued_at:c.issued_at,p_api_key:c.api_key,
+    const { data, error } = await supabaseAdmin().rpc('store_managed_pms_key', {
+      p_property_id: result.crm_property_id,
+      p_integration_id: result.integration_id,
+      p_account_id: result.workspace_id,
+      p_external_account_id: result.external_account_id,
+      p_external_property_id: result.external_property_id,
+      p_installation_id: validation.data.installation_id,
+      p_client_id: c.client_id,
+      p_key_id: c.key_id,
+      p_issued_at: c.issued_at,
+      p_api_key: c.api_key,
     });
-    if(error||data!==true) return errorResponse('provisioning_failed','Managed credential could not be stored.',500);
-    return NextResponse.json(result, { status: 200, headers:{'Cache-Control':'no-store'} });
+    if (error || data !== true)
+      return errorResponse(
+        'provisioning_failed',
+        'Managed credential could not be stored.',
+        500
+      );
+    return NextResponse.json(result, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    });
   } catch (error) {
     if (error instanceof ProviderAuthenticationError) {
       return errorResponse(error.code, error.message, error.status);
@@ -88,4 +130,3 @@ export async function POST(request: Request) {
     );
   }
 }
-

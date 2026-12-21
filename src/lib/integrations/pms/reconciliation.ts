@@ -9,10 +9,7 @@ import {
   type PmsProvider,
 } from './provider';
 import { createPmsProvider } from './registry';
-import {
-  applyPmsGuestDelta,
-  PmsGuestSyncError,
-} from './guest-sync';
+import { applyPmsGuestDelta, PmsGuestSyncError } from './guest-sync';
 import {
   PmsReservationSyncError,
   SupabasePmsReservationSyncStore,
@@ -264,7 +261,10 @@ export async function reconcilePmsProperty(
           reservationStore
         );
 
-        if ((reservation.sourceType === 'pms_reservations' || reservation.sourceType === 'reservations')) {
+        if (
+          reservation.sourceType === 'pms_reservations' ||
+          reservation.sourceType === 'reservations'
+        ) {
           await schedulePmsAutomationsAfterSync({
             accountId: claim.accountId,
             reservationId: synced.reservationId,
@@ -299,7 +299,10 @@ export async function reconcilePmsProperty(
     }
 
     if (!provider.listGuests)
-      throw new PmsProviderError('configuration', 'Incremental guest endpoint is required.');
+      throw new PmsProviderError(
+        'configuration',
+        'Incremental guest endpoint is required.'
+      );
 
     if (
       shouldYieldBeforeRead() ||

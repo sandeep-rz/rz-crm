@@ -143,12 +143,14 @@ describe('Rukiye Zara PMS provider adapter', () => {
   });
 
   it('does not accept an obsolete room source selector', async () => {
-    await expect(providerFor({}).getCanonicalReservation({
-      integration: {} as never,
-      sourceType: 'pms_bookings',
-      externalPropertyId: '22008',
-      externalReservationId: 'room-1',
-    })).rejects.toMatchObject({ code: 'invalid_response' });
+    await expect(
+      providerFor({}).getCanonicalReservation({
+        integration: {} as never,
+        sourceType: 'pms_bookings',
+        externalPropertyId: '22008',
+        externalReservationId: 'room-1',
+      })
+    ).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
   it('maps upstream auth, access, rate-limit, not-found, and temporary failures', async () => {
@@ -450,4 +452,3 @@ describe('guest delta adapter', () => {
     }
   });
 });
-

@@ -12,7 +12,10 @@ export async function isCurrentPmsGuestRecipient(
   makeProvider: (name: string) => PmsProvider = createPmsProvider
 ): Promise<boolean> {
   if (context.source_type === 'bookings') return true;
-  if (context.source_type !== 'pms_reservations' && context.source_type !== 'reservations')
+  if (
+    context.source_type !== 'pms_reservations' &&
+    context.source_type !== 'reservations'
+  )
     return false;
   if (
     !context.external_guest_id ||

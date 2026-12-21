@@ -326,4 +326,3 @@ describe('Rukiye Zara PMS SSO identity and session bootstrap', () => {
     expect(deps.switchAccount).not.toHaveBeenCalled();
   });
 });
-

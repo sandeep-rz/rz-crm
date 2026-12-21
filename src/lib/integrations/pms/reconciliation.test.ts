@@ -354,7 +354,12 @@ function provider(pages: Array<PmsReservationPage | Error>): PmsProvider {
       throw new Error('not used');
     },
     async listGuests(input) {
-      return { items: [], syncWatermark: input.updatedSince ?? NOW.toISOString(), nextCursor: null, hasMore: false };
+      return {
+        items: [],
+        syncWatermark: input.updatedSince ?? NOW.toISOString(),
+        nextCursor: null,
+        hasMore: false,
+      };
     },
     async listReservations(input) {
       expect(input.limit).toBe(PMS_RECONCILIATION_PAGE_SIZE);
@@ -794,8 +799,12 @@ describe('incremental guest reconciliation failures', () => {
   it('does not advance the reservation watermark if the canonical guest feed fails', async () => {
     const previous = '2026-09-26T00:00:00.000Z';
     const state = new MemoryReconciliationStore({ lastReconciledAt: previous });
-    const canonical = provider([{ items: [], nextCursor: null, hasMore: false }]);
-    canonical.listGuests = async () => { throw new Error('temporary upstream failure'); };
+    const canonical = provider([
+      { items: [], nextCursor: null, hasMore: false },
+    ]);
+    canonical.listGuests = async () => {
+      throw new Error('temporary upstream failure');
+    };
     const result = await runPmsReservationReconciliationWorker(
       workerDependencies(state, new MemoryReservationStore(), canonical)
     );
@@ -804,7 +813,9 @@ describe('incremental guest reconciliation failures', () => {
   });
   it('fails safely if the canonical guest endpoint is absent', async () => {
     const state = new MemoryReconciliationStore();
-    const canonical = provider([{ items: [], nextCursor: null, hasMore: false }]);
+    const canonical = provider([
+      { items: [], nextCursor: null, hasMore: false },
+    ]);
     delete canonical.listGuests;
     const result = await runPmsReservationReconciliationWorker(
       workerDependencies(state, new MemoryReservationStore(), canonical)
@@ -855,7 +866,6 @@ describe('durable reconciliation slices', () => {
     expect(state.rows[0].lastReconciledAt).toBe('2026-09-28T10:00:00.000Z');
     expect(state.rows[0].claim.checkpoint).toBeNull();
   });
-
 });
 
 describe('incremental guest recovery', () => {

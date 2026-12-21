@@ -73,7 +73,8 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
         contract_version: 'v1',
         context: source,
         variables: v1Keys,
-      }, {integration:context,externalPropertyId:context.externalPropertyId}
+      },
+      { integration: context, externalPropertyId: context.externalPropertyId }
     );
     const invalid = () =>
       new PmsProviderError(
@@ -127,7 +128,8 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
           external_property_id: context.externalPropertyId,
         },
         capabilities: keys,
-      }, {integration:context,externalPropertyId:context.externalPropertyId}
+      },
+      { integration: context, externalPropertyId: context.externalPropertyId }
     );
     if (
       !object(data) ||
@@ -215,4 +217,3 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
     return results;
   }
 }
-

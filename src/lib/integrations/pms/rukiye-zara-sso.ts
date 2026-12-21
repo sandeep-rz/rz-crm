@@ -418,4 +418,3 @@ export function isRukiyeZaraSsoError(
 ): error is RukiyeZaraSsoError {
   return error instanceof RukiyeZaraSsoError;
 }
-

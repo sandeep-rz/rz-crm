@@ -65,8 +65,7 @@ const run = (keys?: string[]) =>
       new RukiyeZaraVariableResolver(
         new PmsHttpClient({
           baseUrl: 'https://pms.test',
-          keyId: id(9),
-          secret: 'private-service-secret',
+          loadKey: async () => `rzi_${'a'.repeat(64)}`,
           fetchImpl: fetcher,
           timeoutMs: 20,
         })
@@ -122,7 +121,7 @@ beforeEach(() => {
         pms_property_id: property,
         pms_integration_id: integration,
         external_reservation_id: external,
-        metadata: { source_type: 'pms_bookings' },
+        metadata: { source_type: 'pms_reservations' },
         reservation_code: 'stale projection',
       },
     ],
@@ -217,14 +216,13 @@ describe('provider-neutral runtime resolution', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe(
-      'https://pms.test/v1/integrations/rz-crm/variables/resolve'
+      'https://pms.test/v1/public/properties/12/variables/resolve'
     );
     expect(init).toMatchObject({
       method: 'POST',
       cache: 'no-store',
       headers: {
-        authorization: 'Bearer private-service-secret',
-        'x-rz-key-id': id(9),
+        authorization: `Bearer rzi_${'a'.repeat(64)}`,
         'content-type': 'application/json',
       },
     });
@@ -554,7 +552,6 @@ it('sends only normal credentials and the three contract fields without mutating
     'accept',
     'content-type',
     'authorization',
-    'x-rz-key-id',
   ]);
 });
 it('aborts an actual abort-aware in-flight fetch at the default ten-second deadline', async () => {
@@ -575,8 +572,7 @@ it('aborts an actual abort-aware in-flight fetch at the default ten-second deadl
       new RukiyeZaraVariableResolver(
         new PmsHttpClient({
           baseUrl: 'https://pms.test',
-          keyId: id(9),
-          secret: 'private-service-secret',
+          loadKey: async () => `rzi_${'a'.repeat(64)}`,
           fetchImpl: fetcher,
         })
       ),

@@ -117,6 +117,7 @@ export class PmsProviderError extends Error {
       httpStatus: number;
       providerCode?: string;
       requestId?: string;
+      retryAfterSeconds?: number;
     }
   ) {
     super(message);

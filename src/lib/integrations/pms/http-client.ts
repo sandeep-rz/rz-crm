@@ -10,6 +10,14 @@ function providerRequestId(response: Response): string | undefined {
     : undefined;
 }
 
+function rateLimitDiagnostics(response: Response): { retryAfterSeconds?: number } {
+  if (response.status !== 429) return {};
+  const value = response.headers.get('retry-after');
+  if (!value || !/^\d{1,2}$/.test(value)) return {};
+  const seconds = Number(value);
+  return seconds >= 1 && seconds <= 60 ? { retryAfterSeconds: seconds } : {};
+}
+
 export interface PmsHttpClientOptions {
   baseUrl?: string;
   loadKey?: (scope: ManagedCredentialScope) => Promise<string>;
@@ -110,6 +118,7 @@ export class PmsHttpClient {
           throw new PmsProviderError(error.code, error.message, undefined, {
             httpStatus: response.status,
             requestId: providerRequestId(response),
+            ...rateLimitDiagnostics(response),
           });
         throw error;
       }
@@ -182,6 +191,8 @@ export class PmsHttpClient {
       'access_denied',
       'integration_authorization_unavailable',
       'integration_unavailable',
+      'integration_rate_limit_unavailable',
+      'rate_limit_exceeded',
       'reservation_not_found',
       'guest_not_found',
       'INVALID_SOURCE_TYPE',
@@ -203,6 +214,7 @@ export class PmsHttpClient {
     throw new PmsProviderError(failure.code, failure.message, undefined, {
       httpStatus: response.status,
       requestId: providerRequestId(response),
+            ...rateLimitDiagnostics(response),
       ...(providerCode ? { providerCode } : {}),
     });
   }

@@ -113,7 +113,7 @@ export class PmsProviderError extends Error {
     public readonly code: PmsProviderErrorCode,
     message: string,
     public readonly cause?: unknown,
-    public readonly diagnostics?: { httpStatus: number; providerCode?: string }
+    public readonly diagnostics?: { httpStatus: number; providerCode?: string; requestId?: string }
   ) {
     super(message);
     this.name = 'PmsProviderError';

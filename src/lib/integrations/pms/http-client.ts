@@ -1,6 +1,13 @@
 import { PmsProviderError } from './provider';
 import type { ManagedCredentialScope } from './managed-credential';
 
+// Correlation identifiers are safe to retain; never retain response body or credentials.
+function providerRequestId(response: Response): string | undefined {
+  const id = response.headers.get('x-request-id');
+  return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    ? id : undefined;
+}
+
 export interface PmsHttpClientOptions {
   baseUrl?: string;
   loadKey?: (scope: ManagedCredentialScope) => Promise<string>;
@@ -100,6 +107,7 @@ export class PmsHttpClient {
         if (error instanceof PmsProviderError)
           throw new PmsProviderError(error.code, error.message, undefined, {
             httpStatus: response.status,
+            requestId: providerRequestId(response),
           });
         throw error;
       }
@@ -168,6 +176,12 @@ export class PmsHttpClient {
     const data = await response.json().catch(() => null);
     const knownCodes = [
       'invalid_request',
+      'invalid_api_key',
+      'access_denied',
+      'integration_authorization_unavailable',
+      'integration_unavailable',
+      'reservation_not_found',
+      'guest_not_found',
       'INVALID_SOURCE_TYPE',
       'SOURCE_RECORD_ID_REQUIRED',
       'unsupported_contract_version',
@@ -186,6 +200,7 @@ export class PmsHttpClient {
         : undefined;
     throw new PmsProviderError(failure.code, failure.message, undefined, {
       httpStatus: response.status,
+      requestId: providerRequestId(response),
       ...(providerCode ? { providerCode } : {}),
     });
   }

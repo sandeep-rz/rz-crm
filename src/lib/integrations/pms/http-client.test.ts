@@ -99,16 +99,32 @@ describe('integration rate limiting', () => {
     const client = new PmsHttpClient({
       baseUrl: 'https://pms.example.test',
       loadKey: async () => 'rzi_' + 'a'.repeat(64),
-      fetchImpl: async () => Response.json(
-        { error: { code: 'rate_limit_exceeded', message: 'Too many requests.' } },
-        { status: 429, headers: { 'Retry-After': '17' } }
-      ),
+      fetchImpl: async () =>
+        Response.json(
+          {
+            error: {
+              code: 'rate_limit_exceeded',
+              message: 'Too many requests.',
+            },
+          },
+          { status: 429, headers: { 'Retry-After': '17' } }
+        ),
     });
-    await expect(client.get('/property/a', undefined, scope('a'))).rejects.toMatchObject({
-      code: 'rate_limited', diagnostics: { httpStatus: 429, retryAfterSeconds: 17 },
+    await expect(
+      client.get('/property/a', undefined, scope('a'))
+    ).rejects.toMatchObject({
+      code: 'rate_limited',
+      diagnostics: { httpStatus: 429, retryAfterSeconds: 17 },
     });
-    await expect(client.post('/property/a', {}, scope('a'))).rejects.toMatchObject({
-      code: 'rate_limited', diagnostics: { httpStatus: 429, providerCode: 'rate_limit_exceeded', retryAfterSeconds: 17 },
+    await expect(
+      client.post('/property/a', {}, scope('a'))
+    ).rejects.toMatchObject({
+      code: 'rate_limited',
+      diagnostics: {
+        httpStatus: 429,
+        providerCode: 'rate_limit_exceeded',
+        retryAfterSeconds: 17,
+      },
     });
   });
 });

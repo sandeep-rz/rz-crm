@@ -10,7 +10,9 @@ function providerRequestId(response: Response): string | undefined {
     : undefined;
 }
 
-function rateLimitDiagnostics(response: Response): { retryAfterSeconds?: number } {
+function rateLimitDiagnostics(response: Response): {
+  retryAfterSeconds?: number;
+} {
   if (response.status !== 429) return {};
   const value = response.headers.get('retry-after');
   if (!value || !/^\d{1,2}$/.test(value)) return {};
@@ -214,7 +216,7 @@ export class PmsHttpClient {
     throw new PmsProviderError(failure.code, failure.message, undefined, {
       httpStatus: response.status,
       requestId: providerRequestId(response),
-            ...rateLimitDiagnostics(response),
+      ...rateLimitDiagnostics(response),
       ...(providerCode ? { providerCode } : {}),
     });
   }

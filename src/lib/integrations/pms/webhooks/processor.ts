@@ -146,6 +146,8 @@ export async function processRzPmsWebhookEvent(
       payload: {
         canonical_sync_required: true,
         api_version: event.api_version,
+        schema_version: event.schema_version,
+        resource_version: event.resource_version,
         resource: event.resource,
         source: event.source,
         data: event.data,
@@ -163,3 +165,4 @@ export async function processRzPmsWebhookEvent(
     throw new PmsWebhookProcessingError('webhook_processing_failed');
   }
 }
+

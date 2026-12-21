@@ -17,6 +17,8 @@ export interface RzPmsWebhookEnvelope {
   id: string;
   type: string;
   api_version: string;
+  schema_version: 1;
+  resource_version: string | null;
   occurred_at: string;
   property_id: string;
   resource: {
@@ -76,6 +78,8 @@ export function validateRzPmsWebhookEnvelope(
     !id ||
     !type ||
     !apiVersion ||
+    value.schema_version !== 1 ||
+    (value.resource_version !== null && typeof value.resource_version !== "string") ||
     !occurredAt ||
     !propertyId ||
     !resource ||
@@ -92,8 +96,7 @@ export function validateRzPmsWebhookEnvelope(
     type === 'guest.updated' &&
     (resource.type !== 'guest' ||
       source?.type !== 'pms_users' ||
-      source.id !== resource.id ||
-      value.data.guest_id !== resource.id)
+      source.id !== resource.id)
   ) {
     return { success: false };
   }
@@ -107,6 +110,8 @@ export function validateRzPmsWebhookEnvelope(
       id,
       type,
       api_version: apiVersion,
+      schema_version: 1,
+      resource_version: value.resource_version as string | null,
       occurred_at: new Date(occurredAtMs).toISOString(),
       property_id: propertyId,
       resource,
@@ -131,3 +136,4 @@ export function canonicalReservationSource(source: unknown, kind: unknown):
   if (source === 'pms_booking' && kind === 'reservation') return 'pms_reservations';
   return undefined;
 }
+

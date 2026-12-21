@@ -24,6 +24,7 @@ import { POST } from './route';
 const KEY_ID = '4c621815-f779-4011-b954-60c82941c09b';
 const RAW_SECRET = 'rz-pms-test-secret-never-log-this';
 const BODY = {
+  credential:{client_id:'11111111-1111-4111-8111-111111111112',key_id:'11111111-1111-4111-8111-111111111113',issued_at:'2026-12-21T00:00:00Z',api_key:'rzi_'+'a'.repeat(64)},
   installation_id: '11111111-1111-4111-8111-111111111111',
   external_account_id: 'host-74115',
   owner: {
@@ -56,7 +57,7 @@ function request(
 }
 
 beforeEach(() => {
-  h.rpc.mockResolvedValue({
+  h.rpc.mockImplementation(async (name:string) => name==="store_managed_pms_key"?{data:true,error:null}:({
     data: [
       {
         credential_id: '22222222-2222-4222-8222-222222222222',
@@ -65,7 +66,7 @@ beforeEach(() => {
       },
     ],
     error: null,
-  });
+  }));
   h.provision.mockResolvedValue({
     ok: true,
     provider: 'rukiye_zara',
@@ -79,30 +80,10 @@ beforeEach(() => {
 });
 
 describe('POST /api/integrations/rukiye-zara/provision', () => {
-  it('discards legacy hospitality fields before invoking provisioning', async () => {
-    const legacy = { wifi_password: 'must-not-be-stored' };
-    const response = await POST(
-      request({
-        ...BODY,
-        communicationSnapshot: legacy,
-        property: {
-          ...BODY.property,
-          communication: legacy,
-          communicationSnapshot: legacy,
-        },
-      })
-    );
-    expect(response.status).toBe(200);
-    expect(h.provision).toHaveBeenCalledWith({
-      ...BODY,
-      owner: { ...BODY.owner, email: BODY.owner.email.toLowerCase() },
-    });
-    expect(JSON.stringify(h.provision.mock.calls)).not.toContain(
-      'must-not-be-stored'
-    );
-    expect(JSON.stringify(await response.json())).not.toContain(
-      'communication'
-    );
+  it('rejects retired hospitality fields before provisioning', async () => {
+    const response=await POST(request({...BODY,communicationSnapshot:{wifi_password:'never-store'}}));
+    expect(response.status).toBe(400);
+    expect(h.provision).not.toHaveBeenCalled();
   });
 
   it('returns 401 when provider credentials are missing', async () => {
@@ -170,8 +151,9 @@ describe('POST /api/integrations/rukiye-zara/provision', () => {
     const response = await POST(request());
 
     expect(response.status).toBe(200);
+    const {credential: _credential,...expectedBody}=BODY;
     expect(h.provision).toHaveBeenCalledWith({
-      ...BODY,
+      ...expectedBody,
       owner: { ...BODY.owner, email: 'owner@example.com' },
     });
     expect(await response.json()).toMatchObject({
@@ -198,3 +180,4 @@ describe('POST /api/integrations/rukiye-zara/provision', () => {
     expect(responseText).not.toContain('sensitive');
   });
 });
+

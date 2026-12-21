@@ -23,7 +23,9 @@ const NOW = 1_800_000_000;
 const BASE_EVENT = {
   id: 'evt-rz-1001',
   type: 'reservation.confirmed',
-  api_version: '2026-09-01',
+  api_version: 'v1',
+  schema_version: 1 as const,
+  resource_version: null,
   occurred_at: '2026-09-27T12:00:00.000Z',
   property_id: 22008,
   resource: { type: 'reservation', id: 'RZ-RES-9001' },
@@ -313,3 +315,4 @@ describe('POST /api/webhooks/pms/rukiye-zara', () => {
     expect(h.processEvent).not.toHaveBeenCalled();
   });
 });
+

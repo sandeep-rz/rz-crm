@@ -1,17 +1,16 @@
 import { PmsProviderError } from './provider';
+import type { ManagedCredentialScope } from './managed-credential';
 
 export interface PmsHttpClientOptions {
   baseUrl?: string;
-  keyId?: string;
-  secret?: string;
+  loadKey?: (scope: ManagedCredentialScope) => Promise<string>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
 
 export class PmsHttpClient {
   private readonly baseUrl: string;
-  private readonly keyId: string;
-  private readonly secret: string;
+  private readonly loadKey: (scope: ManagedCredentialScope) => Promise<string>;
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
 
@@ -19,23 +18,19 @@ export class PmsHttpClient {
     this.baseUrl = (options.baseUrl ?? process.env.RZ_PMS_API_BASE_URL ?? '')
       .trim()
       .replace(/\/$/, '');
-    this.keyId = (options.keyId ?? process.env.RZ_PMS_API_KEY_ID ?? '').trim();
-    this.secret = (
-      options.secret ??
-      process.env.RZ_PMS_API_SECRET ??
-      ''
-    ).trim();
+    this.loadKey = options.loadKey ?? (async scope =>
+      (await import('./managed-credential')).loadManagedPmsKey(scope));
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 10_000;
-    if (!this.baseUrl || !this.keyId || !this.secret) {
+    if (!this.baseUrl) {
       throw new PmsProviderError(
         'configuration',
-        'RZ PMS API credentials are not configured.'
+        'RZ PMS API URL is not configured.'
       );
     }
     try {
       const url = new URL(this.baseUrl);
-      if (!['http:', 'https:'].includes(url.protocol))
+      if (url.protocol !== 'https:' || url.username || url.password)
         throw new Error('protocol');
     } catch {
       throw new PmsProviderError(
@@ -47,7 +42,8 @@ export class PmsHttpClient {
 
   async get<T>(
     path: string,
-    params?: Record<string, string | number | undefined>
+    params: Record<string, string | number | undefined> | undefined,
+    scope: ManagedCredentialScope
   ): Promise<T> {
     const url = new URL(
       `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`
@@ -67,17 +63,19 @@ export class PmsHttpClient {
       }, this.timeoutMs);
     });
     const request = async () => {
+      const key = await this.loadKey(scope);
+      if (!/^rzi_[0-9a-f]{64}$/.test(key)) throw new PmsProviderError('authentication','Invalid managed PMS key.');
       let response: Response;
       try {
         response = await this.fetchImpl(url, {
           method: 'GET',
           headers: {
             accept: 'application/json',
-            authorization: `Bearer ${this.secret}`,
-            'x-rz-key-id': this.keyId,
+            authorization: `Bearer ${key}`,
           },
           signal: controller.signal,
           cache: 'no-store',
+          redirect: 'error',
         });
       } catch {
         if (controller.signal.aborted)
@@ -187,7 +185,7 @@ export class PmsHttpClient {
   }
 
   /** Runtime POST deadline covers response headers AND body consumption, without retries. */
-  async post<T>(path: string, body: unknown): Promise<T> {
+  async post<T>(path: string, body: unknown, scope: ManagedCredentialScope): Promise<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
@@ -199,6 +197,8 @@ export class PmsHttpClient {
       }, this.timeoutMs);
     });
     const request = async () => {
+      const key = await this.loadKey(scope);
+      if (!/^rzi_[0-9a-f]{64}$/.test(key)) throw new PmsProviderError('authentication','Invalid managed PMS key.');
       let response: Response;
       try {
         response = await this.fetchImpl(
@@ -208,12 +208,12 @@ export class PmsHttpClient {
             headers: {
               accept: 'application/json',
               'content-type': 'application/json',
-              authorization: `Bearer ${this.secret}`,
-              'x-rz-key-id': this.keyId,
+              authorization: `Bearer ${key}`,
             },
             body: JSON.stringify(body),
             signal: controller.signal,
             cache: 'no-store',
+          redirect: 'error',
           }
         );
       } catch {
@@ -246,3 +246,4 @@ export class PmsHttpClient {
     }
   }
 }
+

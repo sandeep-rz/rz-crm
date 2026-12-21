@@ -68,12 +68,12 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
     }
     if (!v1Keys.length) return values;
     const data = await this.client.post<unknown>(
-      '/v1/integrations/rz-crm/variables/resolve',
+      `/v1/public/properties/${encodeURIComponent(context.externalPropertyId)}/variables/resolve`,
       {
         contract_version: 'v1',
         context: source,
         variables: v1Keys,
-      }
+      }, {integration:context,externalPropertyId:context.externalPropertyId}
     );
     const invalid = () =>
       new PmsProviderError(
@@ -118,7 +118,7 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
     keys: string[]
   ): Promise<Record<string, ConnectedVariableValue>> {
     const data = await this.client.post<unknown>(
-      '/v1/integrations/rz-crm/capabilities/resolve',
+      `/v1/public/properties/${encodeURIComponent(context.externalPropertyId)}/capabilities/resolve`,
       {
         contract_version: 'v2',
         context: {
@@ -127,7 +127,7 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
           external_property_id: context.externalPropertyId,
         },
         capabilities: keys,
-      }
+      }, {integration:context,externalPropertyId:context.externalPropertyId}
     );
     if (
       !object(data) ||
@@ -215,3 +215,4 @@ export class RukiyeZaraVariableResolver implements ConnectedSystemVariableResolv
     return results;
   }
 }
+

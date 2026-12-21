@@ -45,7 +45,7 @@ describe('Rukiye Zara provisioning request timezone', () => {
 
 describe('Rukiye Zara provisioning retired fields', () => {
   it.each([null, 'invalid old snapshot', { wifi_password: 'discard-this' }])(
-    'discards legacy hospitality payloads without changing the normalized contract',
+    'rejects retired hospitality payloads',
     (legacy) => {
       const result = validateProvisionRequest({
         ...request,
@@ -56,7 +56,7 @@ describe('Rukiye Zara provisioning retired fields', () => {
           communicationSnapshot: legacy,
         },
       });
-      expect(result).toEqual({ success: true, data: request });
+      expect(result.success).toBe(false);
       expect(JSON.stringify(result)).not.toContain('discard-this');
     }
   );
@@ -102,3 +102,4 @@ describe('owner workspace defaults', () => {
     }
   );
 });
+

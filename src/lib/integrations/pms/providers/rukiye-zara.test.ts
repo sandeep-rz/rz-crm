@@ -37,7 +37,7 @@ function providerFor(body: unknown, status = 200) {
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
     expect(new URL(String(input)).origin).toBe('https://pms.example.test');
     expect((init?.headers as Record<string, string>).authorization).toBe(
-      'Bearer secret'
+      'Bearer rzi_' + 'a'.repeat(64)
     );
     return new Response(JSON.stringify(body), {
       status,
@@ -47,8 +47,7 @@ function providerFor(body: unknown, status = 200) {
   return new RukiyeZaraPmsProvider(
     new PmsHttpClient({
       baseUrl: 'https://pms.example.test',
-      keyId: 'key',
-      secret: 'secret',
+      loadKey: async () => 'rzi_' + 'a'.repeat(64),
       fetchImpl,
     })
   );
@@ -135,6 +134,7 @@ describe('Rukiye Zara PMS provider adapter', () => {
       contract_version: 'v2',
       data: { kind: 'native', reservation },
     }).getCanonicalReservation({
+      integration: {} as never,
       sourceType: 'bookings',
       externalPropertyId: '22008',
       externalReservationId: 'res-1',
@@ -144,6 +144,7 @@ describe('Rukiye Zara PMS provider adapter', () => {
 
   it('does not accept an obsolete room source selector', async () => {
     await expect(providerFor({}).getCanonicalReservation({
+      integration: {} as never,
       sourceType: 'pms_bookings',
       externalPropertyId: '22008',
       externalReservationId: 'room-1',
@@ -200,8 +201,7 @@ describe('Rukiye Zara PMS provider adapter', () => {
     };
     const client = new PmsHttpClient({
       baseUrl: 'https://pms.example.test',
-      keyId: 'key',
-      secret: 'secret',
+      loadKey: async () => 'rzi_' + 'a'.repeat(64),
       fetchImpl,
     });
     await new RukiyeZaraPmsProvider(client).listReservations({
@@ -212,7 +212,7 @@ describe('Rukiye Zara PMS provider adapter', () => {
       updatedSince: '2026-09-28T10:06:11.328Z',
     });
     expect(requested).toContain('limit=100');
-    expect(new URL(requested).pathname).toContain('/canonical-reservations');
+    expect(new URL(requested).pathname).toContain('/reservations');
     expect(requested).toContain('cursor=cursor-1');
     expect(new URL(requested).searchParams.get('updated_since')).toBe(
       '2026-09-28T10:06:11.328Z'
@@ -259,8 +259,7 @@ describe('Rukiye Zara PMS provider adapter', () => {
       new RukiyeZaraPmsProvider(
         new PmsHttpClient({
           baseUrl: 'https://pms.example.test',
-          keyId: 'key',
-          secret: 'secret',
+          loadKey: async () => 'rzi_' + 'a'.repeat(64),
           fetchImpl,
           timeoutMs: 1,
         })
@@ -451,3 +450,4 @@ describe('guest delta adapter', () => {
     }
   });
 });
+

@@ -98,8 +98,6 @@ export function validateProvisionRequest(value: unknown): ValidationResult {
       'external_account_id',
       'owner',
       'property',
-      // Legacy clients may still send this field; it is discarded below.
-      'communicationSnapshot',
     ])
   ) {
     return { success: false, message: 'Request contains unsupported fields.' };
@@ -125,10 +123,6 @@ export function validateProvisionRequest(value: unknown): ValidationResult {
       'external_property_id',
       'name',
       'timezone',
-      // Retired fields are allowed only for rolling client upgrades.
-      // They are never validated, returned, logged, or persisted.
-      'communication',
-      'communicationSnapshot',
     ])
   ) {
     return { success: false, message: 'Property contains unsupported fields.' };
@@ -263,3 +257,4 @@ export function validateProvisionRequest(value: unknown): ValidationResult {
     },
   };
 }
+

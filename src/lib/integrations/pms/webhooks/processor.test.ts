@@ -19,7 +19,9 @@ import {
 const EVENT: RzPmsWebhookEnvelope = {
   id: 'evt-rz-1001',
   type: 'reservation.confirmed',
-  api_version: '2026-09-01',
+  api_version: 'v1',
+  schema_version: 1 as const,
+  resource_version: null,
   occurred_at: '2026-09-27T12:00:00.000Z',
   property_id: '22008',
   resource: { type: 'reservation', id: 'RZ-RES-9001' },
@@ -141,6 +143,8 @@ describe('RZ PMS webhook processing', () => {
       payload: {
         canonical_sync_required: true,
         api_version: EVENT.api_version,
+        schema_version: 1,
+        resource_version: null,
         resource: EVENT.resource,
         source: EVENT.source,
         data: event.data,
@@ -203,3 +207,4 @@ describe('RZ PMS webhook processing', () => {
     });
   });
 });
+

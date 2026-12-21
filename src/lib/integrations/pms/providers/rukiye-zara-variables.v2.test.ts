@@ -27,8 +27,7 @@ function makeResolver(fetchImpl: typeof fetch) {
   return new RukiyeZaraVariableResolver(
     new PmsHttpClient({
       baseUrl: 'https://pms.example',
-      keyId: 'service-key',
-      secret: 'server-secret',
+      loadKey: async () => 'rzi_' + 'a'.repeat(64),
       fetchImpl,
     })
   );
@@ -219,3 +218,4 @@ describe('RZ-PMS capability contract v2', () => {
     expect(urls).toHaveLength(2);
   });
 });
+

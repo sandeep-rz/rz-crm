@@ -163,8 +163,8 @@ export async function exchangeRukiyeZaraSsoCode(
   fetchImpl: typeof fetch = fetch
 ): Promise<RukiyeZaraSsoExchange> {
   const exchangeUrl = process.env.RZ_PMS_SSO_EXCHANGE_URL?.trim();
-  const keyId = process.env.RZ_PMS_API_KEY_ID?.trim();
-  const secret = process.env.RZ_PMS_API_SECRET?.trim();
+  const keyId = process.env.RZ_PMS_SSO_KEY_ID?.trim();
+  const secret = process.env.RZ_PMS_SSO_SECRET?.trim();
   if (!exchangeUrl || !keyId || !secret) {
     throw new RukiyeZaraSsoError('exchange_failed');
   }
@@ -418,3 +418,4 @@ export function isRukiyeZaraSsoError(
 ): error is RukiyeZaraSsoError {
   return error instanceof RukiyeZaraSsoError;
 }
+

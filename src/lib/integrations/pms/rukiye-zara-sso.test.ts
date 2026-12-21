@@ -73,15 +73,15 @@ function dependencies(
 beforeEach(() => {
   process.env.RZ_PMS_SSO_EXCHANGE_URL =
     'https://pms.example.test/functions/v1/rz-crm-sso/exchange';
-  process.env.RZ_PMS_API_KEY_ID = 'key-id-1';
-  process.env.RZ_PMS_API_SECRET = API_SECRET;
+  process.env.RZ_PMS_SSO_KEY_ID = 'key-id-1';
+  process.env.RZ_PMS_SSO_SECRET = API_SECRET;
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
   delete process.env.RZ_PMS_SSO_EXCHANGE_URL;
-  delete process.env.RZ_PMS_API_KEY_ID;
-  delete process.env.RZ_PMS_API_SECRET;
+  delete process.env.RZ_PMS_SSO_KEY_ID;
+  delete process.env.RZ_PMS_SSO_SECRET;
 });
 
 describe('Rukiye Zara PMS SSO exchange', () => {
@@ -326,3 +326,4 @@ describe('Rukiye Zara PMS SSO identity and session bootstrap', () => {
     expect(deps.switchAccount).not.toHaveBeenCalled();
   });
 });
+

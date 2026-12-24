@@ -676,7 +676,7 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
     // A different CRM contact already owns the phone. Never merge identities
     // or change their reservations; preserve the conflicting phone ownership.
     // Retry only the non-phone fields, so one guest cannot block the entire
-    // six-hour reservation reconciliation run.
+    // hourly reservation reconciliation run.
     const phoneConflict =
       !!patch.phone &&
       first.error?.code === '23505' &&

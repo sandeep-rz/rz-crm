@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server';
 
 import { supabaseAdmin } from '@/lib/automations/admin-client';
-import { runInitialPmsPropertySync } from '@/lib/integrations/pms/initial-sync';
+import {
+  PMS_INITIAL_SYNC_STALE_MS,
+  runInitialPmsPropertySync,
+} from '@/lib/integrations/pms/initial-sync';
 import { authorizePmsWorkerRequest } from '@/lib/integrations/pms/worker-auth';
 
 export const runtime = 'nodejs';
+export const maxDuration = 300;
 
-const MAX_PROPERTIES_PER_RUN = 10;
+const MAX_PROPERTIES_PER_RUN = 1;
 
 export async function POST(request: Request) {
   const authorization = authorizePmsWorkerRequest(request);
@@ -21,7 +25,9 @@ export async function POST(request: Request) {
   }
 
   const admin = supabaseAdmin();
-  const staleBefore = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const staleBefore = new Date(
+    Date.now() - PMS_INITIAL_SYNC_STALE_MS
+  ).toISOString();
   const { data: properties, error } = await admin
     .from('pms_properties')
     .select('id')

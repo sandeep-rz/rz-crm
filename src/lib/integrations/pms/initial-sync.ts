@@ -1,4 +1,3 @@
-import { schedulePmsAutomationsAfterSync } from '@/lib/automations/pms-scheduler';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { supabaseAdmin } from '@/lib/automations/admin-client';
@@ -12,14 +11,32 @@ import {
 } from './reservation-sync';
 import { type InitialSyncStatus } from './types';
 
-export const PMS_INITIAL_SYNC_PAGE_SIZE = 200;
-export const PMS_INITIAL_SYNC_STALE_MS = 15 * 60 * 1000;
+// PMS Connect listReservations max is 100; requesting 200 is clamped.
+export const PMS_INITIAL_SYNC_PAGE_SIZE = 100;
+// Shorter than a Vercel kill + buffer: a dead syncing lease is reclaimed
+// without waiting a quarter hour, but still longer than one healthy slice.
+export const PMS_INITIAL_SYNC_STALE_MS = 8 * 60 * 1000;
+export const PMS_INITIAL_SYNC_SLICE_BUDGET_MS = 180_000;
+const CHECKPOINT_RESERVE_MS = 5_000;
+const PMS_INITIAL_SYNC_READ_TIMEOUT_MS = 15_000;
+// One page is 100 serial reservation upserts. Leave time to finish it or yield.
+const PMS_INITIAL_SYNC_PAGE_HEADROOM_MS = 60_000;
+
+export interface InitialSyncCheckpoint {
+  cursor: string | null;
+  seenCursors: string[];
+  watermark?: string;
+  reservationsProcessed: number;
+  contactsCreated: number;
+  contactsReused: number;
+}
 
 export interface InitialSyncClaim {
   propertyId: string;
   accountId: string;
   integration: PmsIntegrationContext;
   externalPropertyId: string;
+  checkpoint?: InitialSyncCheckpoint | null;
 }
 
 export interface InitialSyncStore {
@@ -29,6 +46,11 @@ export interface InitialSyncStore {
     staleBefore: string;
     force: boolean;
   }): Promise<InitialSyncClaim | null>;
+  saveCheckpoint(input: {
+    propertyId: string;
+    checkpoint: InitialSyncCheckpoint;
+    release: boolean;
+  }): Promise<void>;
   markCompleted(input: {
     propertyId: string;
     completedAt: string;
@@ -48,11 +70,13 @@ export interface InitialSyncDependencies {
   now?: () => Date;
   createProvider?: typeof createPmsProvider;
   force?: boolean;
+  sliceBudgetMs?: number;
+  maxPages?: number;
 }
 
 export interface InitialSyncResult {
   propertyId: string;
-  status: 'completed' | 'already_running' | 'failed';
+  status: 'completed' | 'already_running' | 'failed' | 'yielded';
   reservationsProcessed: number;
   contactsCreated: number;
   contactsReused: number;
@@ -64,6 +88,16 @@ function safeFailure(error: unknown): string {
   if (error instanceof Error)
     return error.message.replace(/\s+/g, ' ').slice(0, 500);
   return 'Initial PMS reservation sync failed.';
+}
+
+function emptyCheckpoint(): InitialSyncCheckpoint {
+  return {
+    cursor: null,
+    seenCursors: [],
+    reservationsProcessed: 0,
+    contactsCreated: 0,
+    contactsReused: 0,
+  };
 }
 
 export async function runInitialPmsPropertySync(
@@ -91,31 +125,70 @@ export async function runInitialPmsPropertySync(
     };
   }
 
-  let reservationsProcessed = 0;
-  let contactsCreated = 0;
-  let contactsReused = 0;
+  const checkpoint: InitialSyncCheckpoint =
+    options.force === true || !claim.checkpoint
+      ? emptyCheckpoint()
+      : structuredClone(claim.checkpoint);
+
+  let reservationsProcessed = checkpoint.reservationsProcessed;
+  let contactsCreated = checkpoint.contactsCreated;
+  let contactsReused = checkpoint.contactsReused;
   try {
     const provider = (options.createProvider ?? createPmsProvider)(
-      claim.integration.provider
+      claim.integration.provider,
+      { timeoutMs: PMS_INITIAL_SYNC_READ_TIMEOUT_MS }
     );
     const reservationStore =
       options.reservationStore ?? new SupabasePmsReservationSyncStore();
-    let cursor: string | null = null;
-    const seenCursors = new Set<string>();
-    let sourceWatermark: string | undefined;
+    const seenCursors = new Set(checkpoint.seenCursors);
+    const deadline =
+      Date.now() +
+      (options.sliceBudgetMs ?? PMS_INITIAL_SYNC_SLICE_BUDGET_MS);
+    let pages = 0;
+
+    const yieldSlice = async (): Promise<InitialSyncResult> => {
+      await store.saveCheckpoint({
+        propertyId,
+        checkpoint,
+        release: true,
+      });
+      return {
+        propertyId,
+        status: 'yielded',
+        reservationsProcessed,
+        contactsCreated,
+        contactsReused,
+      };
+    };
+
+    const shouldYieldBeforeRead = () =>
+      pages > 0 &&
+      deadline - Date.now() <
+        PMS_INITIAL_SYNC_PAGE_HEADROOM_MS + CHECKPOINT_RESERVE_MS;
 
     while (true) {
+      if (shouldYieldBeforeRead()) return await yieldSlice();
       const page = await provider.listReservations({
         integration: claim.integration,
         externalPropertyId: claim.externalPropertyId,
         limit: PMS_INITIAL_SYNC_PAGE_SIZE,
-        cursor,
+        cursor: checkpoint.cursor,
       });
+      if (
+        (page.hasMore &&
+          (!page.nextCursor || seenCursors.has(page.nextCursor))) ||
+        (!page.hasMore && page.nextCursor !== null)
+      ) {
+        throw new Error('PMS pagination did not advance safely.');
+      }
       if (page.syncWatermark) {
         const ms = Date.parse(page.syncWatermark);
         if (!Number.isFinite(ms)) throw new Error('Invalid PMS watermark');
-        sourceWatermark = new Date(
-          Math.min(ms, sourceWatermark ? Date.parse(sourceWatermark) : ms)
+        checkpoint.watermark = new Date(
+          Math.min(
+            ms,
+            checkpoint.watermark ? Date.parse(checkpoint.watermark) : ms
+          )
         ).toISOString();
       }
       for (const reservation of page.items) {
@@ -131,24 +204,32 @@ export async function runInitialPmsPropertySync(
           },
           reservationStore
         );
-        if (
-          reservation.sourceType === 'pms_reservations' ||
-          reservation.sourceType === 'reservations'
-        )
-          await schedulePmsAutomationsAfterSync({
-            accountId: claim.accountId,
-            reservationId: result.reservationId,
-          });
         reservationsProcessed++;
         if (result.contactCreated) contactsCreated++;
         else if (result.contactId) contactsReused++;
       }
-      if (!page.hasMore) break;
-      if (!page.nextCursor || seenCursors.has(page.nextCursor)) {
-        throw new Error('PMS pagination did not advance safely.');
+      checkpoint.reservationsProcessed = reservationsProcessed;
+      checkpoint.contactsCreated = contactsCreated;
+      checkpoint.contactsReused = contactsReused;
+      if (page.hasMore && page.nextCursor) {
+        seenCursors.add(page.nextCursor);
+        checkpoint.seenCursors = [...seenCursors];
+        checkpoint.cursor = page.nextCursor;
+      } else {
+        break;
       }
-      seenCursors.add(page.nextCursor);
-      cursor = page.nextCursor;
+      await store.saveCheckpoint({
+        propertyId,
+        checkpoint,
+        release: false,
+      });
+      pages++;
+      if (
+        Date.now() >= deadline ||
+        pages >= (options.maxPages ?? Number.POSITIVE_INFINITY)
+      ) {
+        return await yieldSlice();
+      }
     }
 
     const completedAt = now().toISOString();
@@ -156,7 +237,7 @@ export async function runInitialPmsPropertySync(
       propertyId,
       completedAt,
       lastSyncedAt: completedAt,
-      sourceWatermark,
+      sourceWatermark: checkpoint.watermark,
     });
     return {
       propertyId,
@@ -166,6 +247,22 @@ export async function runInitialPmsPropertySync(
       contactsReused,
     };
   } catch (error) {
+    try {
+      if (
+        checkpoint.cursor ||
+        checkpoint.reservationsProcessed > 0 ||
+        checkpoint.watermark
+      ) {
+        await store.saveCheckpoint({
+          propertyId,
+          checkpoint,
+          release: false,
+        });
+      }
+    } catch {
+      // Still mark failed so the minute worker retries from the last
+      // durable cursor.
+    }
     await store.markFailed({
       propertyId,
       failedAt: now().toISOString(),
@@ -193,7 +290,7 @@ export class SupabaseInitialSyncStore implements InitialSyncStore {
     const { data: property, error: propertyError } = await this.admin
       .from('pms_properties')
       .select(
-        'id, account_id, pms_integration_id, external_property_id, initial_sync_status, initial_sync_started_at'
+        'id, account_id, pms_integration_id, external_property_id, initial_sync_status, initial_sync_started_at, initial_sync_checkpoint'
       )
       .eq('id', input.propertyId)
       .eq('status', 'active')
@@ -216,6 +313,7 @@ export class SupabaseInitialSyncStore implements InitialSyncStore {
         initial_sync_status: 'syncing',
         initial_sync_started_at: input.now,
         last_sync_error: null,
+        ...(input.force ? { initial_sync_checkpoint: null } : {}),
       })
       .eq('id', input.propertyId);
     if (!input.force) {
@@ -255,6 +353,9 @@ export class SupabaseInitialSyncStore implements InitialSyncStore {
       propertyId: claimed.id,
       accountId: claimed.account_id,
       externalPropertyId: claimed.external_property_id,
+      checkpoint: input.force
+        ? null
+        : (property.initial_sync_checkpoint as InitialSyncCheckpoint | null),
       integration: {
         integrationId: integration.id,
         accountId: integration.account_id,
@@ -264,12 +365,37 @@ export class SupabaseInitialSyncStore implements InitialSyncStore {
     };
   }
 
+  async saveCheckpoint(input: {
+    propertyId: string;
+    checkpoint: InitialSyncCheckpoint;
+    release: boolean;
+  }) {
+    const { data, error } = await this.admin
+      .from('pms_properties')
+      .update({
+        initial_sync_checkpoint: input.checkpoint,
+        ...(input.release
+          ? {
+              initial_sync_status: 'pending',
+              initial_sync_started_at: null,
+            }
+          : {}),
+      })
+      .eq('id', input.propertyId)
+      .eq('initial_sync_status', 'syncing')
+      .select('id')
+      .maybeSingle();
+    if (error || !data)
+      throw new Error('PMS property checkpoint update failed.');
+  }
+
   async markCompleted(input: {
     propertyId: string;
     completedAt: string;
     lastSyncedAt: string;
     sourceWatermark?: string;
   }) {
+    const watermark = input.sourceWatermark ?? input.completedAt;
     const { error } = await this.admin
       .from('pms_properties')
       .update({
@@ -277,7 +403,11 @@ export class SupabaseInitialSyncStore implements InitialSyncStore {
         initial_sync_completed_at: input.completedAt,
         last_synced_at: input.lastSyncedAt,
         initial_sync_source_watermark: input.sourceWatermark ?? null,
+        initial_sync_checkpoint: null,
         last_sync_error: null,
+        last_reconciled_at: watermark,
+        last_guest_reconciled_at: watermark,
+        reconciliation_checkpoint: null,
       })
       .eq('id', input.propertyId)
       .eq('initial_sync_status', 'syncing');

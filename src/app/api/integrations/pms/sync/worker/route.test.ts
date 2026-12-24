@@ -18,6 +18,7 @@ vi.mock('@/lib/automations/admin-client', () => ({
 }));
 
 vi.mock('@/lib/integrations/pms/initial-sync', () => ({
+  PMS_INITIAL_SYNC_STALE_MS: 8 * 60 * 1000,
   runInitialPmsPropertySync: h.runInitialSync,
 }));
 
@@ -65,20 +66,17 @@ describe('POST /api/integrations/pms/sync/worker', () => {
 
   it('scans eligible properties and delegates synchronization to the existing worker', async () => {
     h.limit.mockResolvedValue({
-      data: [{ id: 'property-a' }, { id: 'property-b' }],
+      data: [{ id: 'property-a' }],
       error: null,
     });
-    h.runInitialSync
-      .mockResolvedValueOnce({ status: 'completed' })
-      .mockResolvedValueOnce({ status: 'already_claimed' });
+    h.runInitialSync.mockResolvedValueOnce({ status: 'completed' });
 
     const response = await POST(request(TOKEN));
 
     expect(response.status).toBe(200);
-    expect(h.limit).toHaveBeenCalledWith(10);
-    expect(h.runInitialSync).toHaveBeenNthCalledWith(1, 'property-a');
-    expect(h.runInitialSync).toHaveBeenNthCalledWith(2, 'property-b');
-    expect(await response.json()).toMatchObject({ processed: 2 });
+    expect(h.limit).toHaveBeenCalledWith(1);
+    expect(h.runInitialSync).toHaveBeenCalledWith('property-a');
+    expect(await response.json()).toMatchObject({ processed: 1 });
   });
 
   it('returns 500 when the property scan fails', async () => {

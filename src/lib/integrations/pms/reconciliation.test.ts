@@ -758,7 +758,7 @@ describe('periodic PMS reservation reconciliation', () => {
     expect(skipped.claimed).toBe(0);
   });
 
-  it('uses a six-hour due window and never deletes absent reservations', async () => {
+  it('uses a one-hour due window and never deletes absent reservations', async () => {
     const state = new MemoryReconciliationStore(
       {
         lastReconciledAt: new Date(

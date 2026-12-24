@@ -43,7 +43,8 @@ export interface ReconciliationCheckpoint {
   reservationsProcessed: number;
 }
 
-export const PMS_RECONCILIATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
+// Wake-ups can poll more often; a completed property is only due hourly.
+export const PMS_RECONCILIATION_INTERVAL_MS = 60 * 60 * 1000;
 
 export const PMS_RECONCILIATION_STALE_MS = 15 * 60 * 1000;
 

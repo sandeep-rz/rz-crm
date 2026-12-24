@@ -4,6 +4,7 @@ import type { PmsProvider, PmsReservationPage } from './provider';
 import {
   PMS_INITIAL_SYNC_PAGE_SIZE,
   runInitialPmsPropertySync,
+  type InitialSyncCheckpoint,
   type InitialSyncClaim,
   type InitialSyncStore,
 } from './initial-sync';
@@ -27,7 +28,7 @@ const claim: InitialSyncClaim = {
 function reservation(id: string) {
   return {
     externalId: id,
-    sourceType: 'bookings',
+    sourceType: 'bookings' as const,
     externalPropertyId: '22008',
     externalListingId: 'listing',
     reservationCode: id,
@@ -61,14 +62,27 @@ class SyncStore implements InitialSyncStore {
   completed = false;
   sourceWatermark?: string;
   failed: string | null = null;
+  checkpoint: InitialSyncCheckpoint | null = null;
   async claimProperty() {
     const result = this.claimResult;
     this.claimResult = null;
-    return result;
+    return result
+      ? { ...result, checkpoint: result.checkpoint ?? this.checkpoint }
+      : null;
+  }
+  async saveCheckpoint(input: {
+    propertyId: string;
+    checkpoint: InitialSyncCheckpoint;
+    release: boolean;
+  }) {
+    void input.propertyId;
+    void input.release;
+    this.checkpoint = input.checkpoint;
   }
   async markCompleted(input: Parameters<InitialSyncStore['markCompleted']>[0]) {
     this.completed = true;
     this.sourceWatermark = input.sourceWatermark;
+    this.checkpoint = null;
   }
   async markFailed(input: {
     propertyId: string;
@@ -205,5 +219,106 @@ describe('initial PMS property synchronization', () => {
     store.claimResult = null;
     const result = await runInitialPmsPropertySync('property-a', { store });
     expect(result.status).toBe('already_running');
+  });
+
+  it('resumes from the saved cursor across worker slices', async () => {
+    const store = new SyncStore();
+    const pages = [
+      {
+        items: [reservation('one')],
+        syncWatermark: '2026-09-28T10:00:00Z',
+        nextCursor: 'cursor-1',
+        hasMore: true,
+      },
+      {
+        items: [reservation('two')],
+        nextCursor: null,
+        hasMore: false,
+        syncWatermark: '2026-09-28T11:00:00Z',
+      },
+    ];
+    const shared = provider(pages);
+    const first = await runInitialPmsPropertySync('property-a', {
+      store,
+      reservationStore: new ReservationStore(),
+      createProvider: () => shared,
+      maxPages: 1,
+    });
+    expect(first).toMatchObject({
+      status: 'yielded',
+      reservationsProcessed: 1,
+    });
+    expect(store.completed).toBe(false);
+    expect(store.checkpoint?.cursor).toBe('cursor-1');
+    store.claimResult = { ...claim, checkpoint: store.checkpoint };
+    const second = await runInitialPmsPropertySync('property-a', {
+      store,
+      reservationStore: new ReservationStore(),
+      createProvider: () => shared,
+    });
+    expect(second).toMatchObject({
+      status: 'completed',
+      reservationsProcessed: 2,
+    });
+    expect(store.completed).toBe(true);
+    expect(store.sourceWatermark).toBe('2026-09-28T10:00:00.000Z');
+  });
+
+  it('keeps the cursor after a failed run and resumes from that page', async () => {
+    const store = new SyncStore();
+    const pages: PmsReservationPage[] = [
+      {
+        items: [reservation('one')],
+        syncWatermark: '2026-09-28T10:00:00Z',
+        nextCursor: 'cursor-1',
+        hasMore: true,
+      },
+      {
+        items: [reservation('two')],
+        nextCursor: null,
+        hasMore: false,
+        syncWatermark: '2026-09-28T11:00:00Z',
+      },
+    ];
+    let calls = 0;
+    const flaky: PmsProvider = {
+      provider: 'rukiye_zara',
+      async getProperty() {
+        throw new Error('not used');
+      },
+      async getCanonicalReservation() {
+        throw new Error('not used');
+      },
+      async listReservations(input) {
+        expect(input.limit).toBe(PMS_INITIAL_SYNC_PAGE_SIZE);
+        const call = calls++;
+        if (call === 0) {
+          expect(input.cursor ?? null).toBeNull();
+          return pages[0];
+        }
+        if (call === 1) throw new Error('upstream timeout');
+        expect(input.cursor).toBe('cursor-1');
+        return pages[1];
+      },
+    };
+    const failed = await runInitialPmsPropertySync('property-a', {
+      store,
+      reservationStore: new ReservationStore(),
+      createProvider: () => flaky,
+    });
+    expect(failed.status).toBe('failed');
+    expect(store.checkpoint?.cursor).toBe('cursor-1');
+    expect(store.checkpoint?.reservationsProcessed).toBe(1);
+    store.claimResult = { ...claim, checkpoint: store.checkpoint };
+    const resumed = await runInitialPmsPropertySync('property-a', {
+      store,
+      reservationStore: new ReservationStore(),
+      createProvider: () => flaky,
+    });
+    expect(resumed).toMatchObject({
+      status: 'completed',
+      reservationsProcessed: 2,
+    });
+    expect(store.completed).toBe(true);
   });
 });

@@ -55,7 +55,7 @@ import { templateStatusConfig } from '@/lib/template-status';
 import { TEMPLATE_LIMITS } from '@/lib/whatsapp/template-validators';
 
 import { SemanticTemplateEditor } from './semantic-template-editor';
-import { VariableSelection } from './semantic-variable-picker';
+import { ImportedTemplateMappingDialog } from './imported-template-mapping-dialog';
 import {
   canMapImportedTemplate,
   hasTemplateTokens,
@@ -281,11 +281,51 @@ export function TemplateManager() {
     };
   }
 
+  function openMapping(template: MessageTemplate) {
+    setMappingTemplate(template);
+    setMappingSelection(
+      Object.fromEntries(
+        (template.semantic_variable_mapping ?? []).map((m) => [
+          slotIdentity(m),
+          m.variable_key,
+        ])
+      )
+    );
+  }
+
+  async function saveMapping() {
+    if (!mappingTemplate) return;
+    setSavingMapping(true);
+    try {
+      const response = await fetch(
+        `/api/whatsapp/templates/${mappingTemplate.id}/variables`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mapping: positionalSlots(mappingTemplate).map((slot) => ({
+              ...slot,
+              variable_key: mappingSelection[slotIdentity(slot)],
+            })),
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      if (accountId) await fetchTemplates(accountId);
+      setMappingTemplate(null);
+      toast.success('Variable mapping saved.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Mapping failed.');
+    } finally {
+      setSavingMapping(false);
+    }
+  }
+
   function openEdit(template: MessageTemplate) {
     if (!whatsapp.available) return;
     if (canMapImportedTemplate(template)) {
-      setMappingTemplate(template);
-      setMappingSelection({});
+      openMapping(template);
       return;
     }
     // Only static Meta imports can initialize an editor without semantic content.
@@ -800,16 +840,7 @@ export function TemplateManager() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => {
-                          setMappingTemplate(template);
-                          setMappingSelection(
-                            Object.fromEntries(
-                              (template.semantic_variable_mapping ?? []).map(
-                                (m) => [slotIdentity(m), m.variable_key]
-                              )
-                            )
-                          );
-                        }}
+                        onClick={() => openMapping(template)}
                       >
                         Map variables
                       </Button>
@@ -876,90 +907,19 @@ export function TemplateManager() {
         </div>
       )}
 
-      <Dialog
-        open={!!mappingTemplate}
+      <ImportedTemplateMappingDialog
+        template={mappingTemplate}
+        catalog={catalog}
+        selection={mappingSelection}
+        saving={savingMapping}
+        onSelectionChange={setMappingSelection}
         onOpenChange={(open) => {
           if (!open) setMappingTemplate(null);
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Map template variables</DialogTitle>
-            <DialogDescription>
-              Choose a catalog variable for each imported position. Meta
-              approval and message content remain unchanged.
-            </DialogDescription>
-          </DialogHeader>
-          {mappingTemplate &&
-            positionalSlots(mappingTemplate).map((slot) => (
-              <div key={slotIdentity(slot)} className="space-y-1">
-                <Label>
-                  {slot.component}
-                  {slot.button_index === undefined
-                    ? ''
-                    : ` ${slot.button_index + 1}`}{' '}
-                  {`{{${slot.parameter_name ?? slot.position}}}`}
-                </Label>
-                <VariableSelection
-                  label={`Map ${slotIdentity(slot)}`}
-                  catalog={catalog}
-                  value={mappingSelection[slotIdentity(slot)] ?? ''}
-                  onChange={(key) =>
-                    setMappingSelection({
-                      ...mappingSelection,
-                      [slotIdentity(slot)]: key,
-                    })
-                  }
-                />
-              </div>
-            ))}
-          <DialogFooter>
-            <Button
-              disabled={
-                savingMapping ||
-                !mappingTemplate ||
-                positionalSlots(mappingTemplate).some(
-                  (slot) => !mappingSelection[slotIdentity(slot)]
-                )
-              }
-              onClick={async () => {
-                if (!mappingTemplate) return;
-                setSavingMapping(true);
-                try {
-                  const response = await fetch(
-                    `/api/whatsapp/templates/${mappingTemplate.id}/variables`,
-                    {
-                      method: 'PATCH',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        mapping: positionalSlots(mappingTemplate).map(
-                          (slot) => ({
-                            ...slot,
-                            variable_key: mappingSelection[slotIdentity(slot)],
-                          })
-                        ),
-                      }),
-                    }
-                  );
-                  const data = await response.json();
-                  if (!response.ok) throw new Error(data.error);
-                  if (accountId) await fetchTemplates(accountId);
-                  setMappingTemplate(null);
-                  toast.success('Variable mapping saved.');
-                } catch (error) {
-                  toast.error(
-                    error instanceof Error ? error.message : 'Mapping failed.'
-                  );
-                } finally {
-                  setSavingMapping(false);
-                }
-              }}
-            >
-              Save mapping
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onSave={() => {
+          void saveMapping();
+        }}
+      />
 
       <Dialog
         open={dialogOpen}

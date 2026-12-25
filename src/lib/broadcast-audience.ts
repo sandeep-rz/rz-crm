@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { fetchAllInChunks, fetchAllPages } from '@/lib/supabase/paged-query';
 import type { Contact } from '@/types';
+import { isContactBlocked } from '@/lib/contacts/block';
 
 export type CustomFieldOperator = 'is' | 'is_not' | 'contains';
 
@@ -109,6 +110,7 @@ export function fetchContactsByIds(
         .from('contacts')
         .select('*')
         .eq('account_id', accountId)
+        .is('blocked_at', null)
         .in('id', slice)
         .order('id')
         .range(from, to)
@@ -126,6 +128,7 @@ export function fetchAllContacts(
         .from('contacts')
         .select('*')
         .eq('account_id', accountId)
+        .is('blocked_at', null)
         .order('id')
         .range(from, to)
     )
@@ -175,7 +178,8 @@ export async function resolveAudienceContacts(
 ): Promise<Contact[]> {
   if (!accountId) throw new Error('Your profile is not linked to an account.');
   const excluded = await fetchExcludedIds(db, audience, accountId);
-  const keep = (contact: Contact) => !excluded.has(contact.id);
+  const keep = (contact: Contact) =>
+    !excluded.has(contact.id) && !isContactBlocked(contact);
 
   if (audience.type === 'all') {
     return (await fetchAllContacts(db, accountId)).filter(keep);
@@ -208,7 +212,8 @@ export async function countAudience(
     const { count, error } = await db
       .from('contacts')
       .select('id', { count: 'exact', head: true })
-      .eq('account_id', accountId);
+      .eq('account_id', accountId)
+      .is('blocked_at', null);
     if (error) throw new Error(`Failed to count contacts: ${error.message}`);
     const total = count ?? 0;
     const excluded = await fetchExcludedIds(db, audience, accountId);

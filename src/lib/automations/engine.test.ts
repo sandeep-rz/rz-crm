@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({
     workspaceTimezone: 'Asia/Kolkata' as string | null,
     timezoneLookupError: false,
     accountFilters: [] as [string, string, unknown][][],
-    owned: null as { id: string } | null,
+    owned: null as { id: string; blocked_at?: string | null } | null,
     ownedCustomField: null as { id: string } | null,
     ownedPipeline: null as { id: string } | null,
     ownedStage: null as { id: string } | null,
@@ -322,6 +322,23 @@ describe('runAutomationsForTrigger — tenant isolation', () => {
     });
 
     // Bailed at the guard: never fetched automations, never wrote a contact.
+    expect(h.state.fromCalls).toContain('contacts');
+    expect(h.state.fromCalls).not.toContain('automations');
+    expect(h.state.updateCalls).toHaveLength(0);
+  });
+
+  it('refuses to dispatch when the contact is blocked', async () => {
+    h.state.owned = { id: 'c1', blocked_at: '2026-12-25T00:00:00.000Z' };
+    h.state.automations = [automationWithUpdateStep()];
+    h.state.steps = [updateStep()];
+
+    await runAutomationsForTrigger({
+      accountId: ACCOUNT,
+      triggerType: 'new_message_received',
+      contactId: 'c1',
+      context: { message_text: 'manual trigger' },
+    });
+
     expect(h.state.fromCalls).toContain('contacts');
     expect(h.state.fromCalls).not.toContain('automations');
     expect(h.state.updateCalls).toHaveLength(0);

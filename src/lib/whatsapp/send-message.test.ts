@@ -406,6 +406,27 @@ describe('sendMessageToConversation — template persistence (#483)', () => {
 
 const BSUID = 'US.13491208655302741918';
 
+describe('sendMessageToConversation — blocked contacts', () => {
+  it('refuses to send to a blocked contact', async () => {
+    const captured: CapturedWrites = {};
+    const { sendTextMessage } = await import('@/lib/whatsapp/meta-api');
+    vi.mocked(sendTextMessage).mockClear();
+
+    await expect(
+      sendMessageToConversation(
+        sendPathDb([], captured, {
+          id: 'ct-1',
+          phone: '+15551234567',
+          blocked_at: '2026-12-25T00:00:00.000Z',
+        }),
+        'acct-1',
+        { conversationId: 'cv-1', messageType: 'text', contentText: 'hi' }
+      )
+    ).rejects.toMatchObject({ code: 'contact_blocked', status: 403 });
+    expect(vi.mocked(sendTextMessage)).not.toHaveBeenCalled();
+  });
+});
+
 describe('sendMessageToConversation — BSUID recipients (#519)', () => {
   it('sends to the BSUID when the contact has no phone number', async () => {
     const captured: CapturedWrites = {};

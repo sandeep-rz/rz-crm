@@ -361,7 +361,8 @@ export interface DispatchInboundResult {
     | 'fallback_fired'
     | 'duplicate_inbound_ignored'
     | 'run_error'
-    | 'no_match';
+    | 'no_match'
+    | 'contact_blocked';
 }
 
 // ============================================================

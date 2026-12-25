@@ -33,6 +33,7 @@
  */
 
 import { supabaseAdmin } from './admin-client';
+import { isContactBlocked } from '@/lib/contacts/block';
 import {
   engineSendInteractiveButtons,
   engineSendInteractiveList,
@@ -1003,6 +1004,16 @@ export async function dispatchInboundToFlows(
   const db = supabaseAdmin();
   let ownedRunId: string | null = null;
   try {
+    const { data: contact } = await db
+      .from('contacts')
+      .select('id, blocked_at')
+      .eq('id', input.contactId)
+      .eq('account_id', input.accountId)
+      .maybeSingle();
+    if (isContactBlocked(contact)) {
+      return { consumed: false, outcome: 'contact_blocked' };
+    }
+
     const activeRun = await loadActiveRunForContact(
       db,
       input.accountId,

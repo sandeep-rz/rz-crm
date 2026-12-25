@@ -1,6 +1,10 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isValidE164, normalizePhone } from './phone-utils';
+import {
+  CONTACT_BLOCKED_MESSAGE,
+  isContactBlocked,
+} from '@/lib/contacts/block';
 
 /** Contact identity and destination must agree before preparing or sending. */
 export async function validateBroadcastRecipientPhone(
@@ -15,7 +19,7 @@ export async function validateBroadcastRecipientPhone(
   try {
     const { data: contact, error } = await db
       .from('contacts')
-      .select('id, account_id, phone')
+      .select('id, account_id, phone, blocked_at')
       .eq('id', contactId)
       .eq('account_id', accountId)
       .maybeSingle();
@@ -26,6 +30,8 @@ export async function validateBroadcastRecipientPhone(
       contact.account_id !== accountId
     )
       return { phone: null, error: 'Recipient contact is unavailable.' };
+    if (isContactBlocked(contact))
+      return { phone: null, error: CONTACT_BLOCKED_MESSAGE };
 
     const phone = normalizePhone(
       typeof contact.phone === 'string' ? contact.phone : ''

@@ -130,6 +130,10 @@ export interface Contact {
   avatar_url?: string;
   created_at: string;
   updated_at: string;
+  /** Set when a workspace member blocks this contact (migration 116).
+   *  Blocked contacts stay in the CRM but receive no outbound messages. */
+  blocked_at?: string | null;
+  blocked_by?: string | null;
   /** Hydrated by queries that embed `contact_tags(tags(*))` (e.g. the
    *  Inbox conversation list, for tag filtering). Absent otherwise. */
   tags?: Tag[];

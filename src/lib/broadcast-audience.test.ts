@@ -78,6 +78,12 @@ function cappedPostgrest(tables: Record<string, Row[]>) {
           );
           return builder;
         },
+        is(col: string, value: unknown) {
+          filters.push((row) =>
+            value === null ? row[col] == null : row[col] === value
+          );
+          return builder;
+        },
         in(col: string, values: readonly unknown[]) {
           inValues += values.length;
           inChars += values.reduce<number>(
@@ -427,6 +433,17 @@ describe('countAudience', () => {
   });
 });
 
+describe('blocked contacts', () => {
+  it('excludes blocked contacts from all-contact audiences and counts', async () => {
+    const rows = contacts(3);
+    rows[1] = { ...rows[1], blocked_at: '2026-12-25T00:00:00.000Z' };
+    const { db } = cappedPostgrest({ contacts: rows });
+    expect(await countAudience(db, { type: 'all' })).toBe(2);
+    const resolved = await resolveAudienceContacts(db, { type: 'all' }, noCsv);
+    expect(resolved.map((c) => c.id)).toEqual([rows[0].id, rows[2].id]);
+  });
+});
+
 describe('RZ workspace boundaries', () => {
   it('does not include contacts or selected tags from another workspace', async () => {
     const own = contacts(1300);
@@ -483,7 +500,7 @@ describe('RZ workspace boundaries', () => {
     const db = {
       from: () => {
         const b: Record<string, unknown> = {};
-        for (const method of ['select', 'eq', 'in', 'order', 'range'])
+        for (const method of ['select', 'eq', 'in', 'is', 'order', 'range'])
           b[method] = () => b;
         b.then = (resolve: (r: unknown) => unknown) =>
           Promise.resolve(

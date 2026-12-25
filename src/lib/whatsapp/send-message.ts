@@ -55,6 +55,11 @@ import {
   templateBodyParams,
   templateContentText,
 } from '@/lib/whatsapp/template-body';
+import {
+  CONTACT_BLOCKED_CODE,
+  CONTACT_BLOCKED_MESSAGE,
+  isContactBlocked,
+} from '@/lib/contacts/block';
 
 export const MEDIA_KINDS = ['image', 'video', 'document', 'audio'] as const;
 export const VALID_MESSAGE_TYPES = [
@@ -267,6 +272,13 @@ export async function sendMessageToConversation(
   }
 
   const contact = conversation.contact;
+  if (isContactBlocked(contact)) {
+    throw new SendMessageError(
+      CONTACT_BLOCKED_CODE,
+      CONTACT_BLOCKED_MESSAGE,
+      403
+    );
+  }
 
   // A contact is addressable by phone number OR by business-scoped user
   // ID. Meta withholds the phone number for a customer who has adopted

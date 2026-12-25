@@ -41,7 +41,10 @@ import {
   Save,
   DollarSign,
   LayoutTemplate,
+  Ban,
 } from 'lucide-react';
+import { useCan } from '@/hooks/use-can';
+import { isContactBlocked } from '@/lib/contacts/block';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   ContactStaySummary,
@@ -81,6 +84,8 @@ export function ContactDetailView({
   const locale = useLocale();
   const supabase = createClient();
   const { accountId, defaultCurrency } = useAuth();
+  const canEdit = useCan('send-messages');
+  const [blocking, setBlocking] = useState(false);
 
   const [contact, setContact] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(false);
@@ -438,6 +443,42 @@ export function ContactDetailView({
     setSavingCustom(false);
   }
 
+  async function handleToggleBlock() {
+    if (!contact) return;
+    const nextBlocked = !isContactBlocked(contact);
+    setBlocking(true);
+    try {
+      const res = await fetch(`/api/contacts/${contact.id}/block`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ blocked: nextBlocked }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(
+          nextBlocked ? t('toastFailedBlock') : t('toastFailedUnblock')
+        );
+        return;
+      }
+      setContact((prev) =>
+        prev
+          ? {
+              ...prev,
+              blocked_at: payload.blocked_at ?? null,
+            }
+          : prev
+      );
+      toast.success(nextBlocked ? t('toastBlocked') : t('toastUnblocked'));
+      onUpdated();
+    } catch {
+      toast.error(
+        nextBlocked ? t('toastFailedBlock') : t('toastFailedUnblock')
+      );
+    } finally {
+      setBlocking(false);
+    }
+  }
+
   async function handleSendTemplate(
     template: MessageTemplate,
     values: TemplateSendValues
@@ -532,6 +573,11 @@ export function ContactDetailView({
                     <SheetTitle className="text-popover-foreground truncate text-base">
                       {contact.name || t('unnamed')}
                     </SheetTitle>
+                    {isContactBlocked(contact) && (
+                      <span className="bg-destructive/15 text-destructive mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium">
+                        {t('blockedBadge')}
+                      </span>
+                    )}
                     <SheetDescription className="sr-only">
                       {t('contactDetailsDesc')}
                     </SheetDescription>
@@ -600,12 +646,17 @@ export function ContactDetailView({
                     </span>
                   </button>
                 )}
-                <div className="mt-3 flex">
+                {isContactBlocked(contact) && (
+                  <p className="text-destructive mt-3 text-xs">
+                    {t('blockedHint')}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => setTemplatePickerOpen(true)}
-                    disabled={sendingTemplate}
+                    disabled={sendingTemplate || isContactBlocked(contact)}
                     className="h-9 w-full sm:w-auto"
                   >
                     {sendingTemplate ? (
@@ -614,6 +665,24 @@ export function ContactDetailView({
                       <LayoutTemplate className="size-4" />
                     )}
                     {t('sendTemplateBtn')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={
+                      isContactBlocked(contact) ? 'outline' : 'destructive'
+                    }
+                    onClick={() => void handleToggleBlock()}
+                    disabled={!canEdit || blocking}
+                    className="h-9 w-full sm:w-auto"
+                  >
+                    {blocking ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Ban className="size-4" />
+                    )}
+                    {isContactBlocked(contact)
+                      ? t('actions.unblock')
+                      : t('actions.block')}
                   </Button>
                 </div>
               </SheetHeader>

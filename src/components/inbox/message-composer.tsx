@@ -116,6 +116,7 @@ interface MessageComposerProps {
   onOpenTemplates: () => void;
   replyTo?: ReplyDraft | null;
   onClearReply?: () => void;
+  contactBlocked?: boolean;
 }
 
 function formatDuration(seconds: number): string {
@@ -138,6 +139,7 @@ export function MessageComposer({
   onOpenTemplates,
   replyTo,
   onClearReply,
+  contactBlocked = false,
 }: MessageComposerProps) {
   const t = useTranslations('Inbox.composer');
   const whatsapp = useWhatsAppCapability();
@@ -204,7 +206,7 @@ export function MessageComposer({
   const readOnly = !canSend;
   // Media (like free-form text) is only allowed inside the 24h window.
   const whatsappDisabled = !whatsapp.available;
-  const composerReadOnly = readOnly || whatsappDisabled;
+  const composerReadOnly = readOnly || whatsappDisabled || contactBlocked;
   const inputsDisabled = composerReadOnly || sessionExpired;
 
   const clearTimer = useCallback(() => {
@@ -237,7 +239,14 @@ export function MessageComposer({
 
   const handleSend = useCallback(async () => {
     const trimmed = text.trim();
-    if (!trimmed || sending || sessionExpired || whatsappDisabled) return;
+    if (
+      !trimmed ||
+      sending ||
+      sessionExpired ||
+      whatsappDisabled ||
+      composerReadOnly
+    )
+      return;
 
     setSending(true);
     try {
@@ -249,7 +258,15 @@ export function MessageComposer({
     } finally {
       setSending(false);
     }
-  }, [text, sending, sessionExpired, whatsappDisabled, onSend, replyTo?.id]);
+  }, [
+    text,
+    sending,
+    sessionExpired,
+    whatsappDisabled,
+    composerReadOnly,
+    onSend,
+    replyTo?.id,
+  ]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -329,7 +346,7 @@ export function MessageComposer({
   );
 
   const sendInteractive = useCallback(() => {
-    if (whatsappDisabled) return;
+    if (whatsappDisabled || composerReadOnly) return;
     const result = validateInteractivePayload(interactivePayload);
     if (!result.ok) {
       toast.error(result.error);
@@ -341,6 +358,7 @@ export function MessageComposer({
   }, [
     interactivePayload,
     whatsappDisabled,
+    composerReadOnly,
     onSendInteractive,
     replyTo?.id,
     onClearReply,
@@ -559,7 +577,7 @@ export function MessageComposer({
   // ---- Draft send / discard -----------------------------------------
 
   const sendDraft = useCallback(() => {
-    if (!draft || busy || whatsappDisabled) return;
+    if (!draft || busy || whatsappDisabled || composerReadOnly) return;
     onSendMedia({
       kind: draft.kind,
       mediaUrl: draft.mediaUrl,
@@ -574,7 +592,15 @@ export function MessageComposer({
     // The object is now owned by the sent message — clear without GC.
     setDraft(null);
     onClearReply?.();
-  }, [draft, busy, whatsappDisabled, onSendMedia, replyTo?.id, onClearReply]);
+  }, [
+    draft,
+    busy,
+    whatsappDisabled,
+    composerReadOnly,
+    onSendMedia,
+    replyTo?.id,
+    onClearReply,
+  ]);
 
   // Discard GCs the staged object — it was uploaded but never sent.
   const discardDraft = useCallback(() => {
@@ -830,22 +856,30 @@ export function MessageComposer({
             onChange={handleChange}
             onKeyDown={handleKeyDown}
             placeholder={
-              whatsappDisabled
-                ? whatsapp.status === 'loading'
-                  ? 'Checking WhatsApp connection…'
-                  : 'Connect WhatsApp to reply'
-                : readOnly
-                  ? t('readOnlyPlaceholder')
-                  : sessionExpired
-                    ? t('sessionExpiredPlaceholder')
-                    : t('typeMessagePlaceholder')
+              contactBlocked
+                ? t('blockedPlaceholder')
+                : whatsappDisabled
+                  ? whatsapp.status === 'loading'
+                    ? 'Checking WhatsApp connection…'
+                    : 'Connect WhatsApp to reply'
+                  : readOnly
+                    ? t('readOnlyPlaceholder')
+                    : sessionExpired
+                      ? t('sessionExpiredPlaceholder')
+                      : t('typeMessagePlaceholder')
             }
             disabled={sessionExpired || composerReadOnly}
             rows={1}
             // Textarea keeps its own inline title — the GatedButton
             // wrapping pattern doesn't apply to non-button inputs.
             // The placeholder text also surfaces the read-only state.
-            title={readOnly ? t('readOnlyTitle') : undefined}
+            title={
+              contactBlocked
+                ? t('blockedTitle')
+                : readOnly
+                  ? t('readOnlyTitle')
+                  : undefined
+            }
             className={cn(
               'border-border bg-background text-foreground placeholder-muted-foreground focus:border-primary/50 order-1 min-w-0 flex-1 resize-none rounded-lg border px-3 py-2 text-sm transition-colors outline-none sm:order-2',
               (sessionExpired || composerReadOnly) &&

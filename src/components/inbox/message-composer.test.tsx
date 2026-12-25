@@ -135,3 +135,22 @@ it('retains the read-only composer restriction', async () => {
   await render();
   expect(host.querySelector('textarea')?.disabled).toBe(true);
 });
+it('disables the composer for a blocked contact', async () => {
+  await act(async () =>
+    root.render(
+      <MessageComposer
+        conversationId="c1"
+        sessionExpired={false}
+        contactBlocked
+        onSend={h.send}
+        onSendMedia={() => {}}
+        onSendInteractive={() => {}}
+        onOpenTemplates={() => {}}
+      />
+    )
+  );
+  expect(host.querySelector('textarea')?.disabled).toBe(true);
+  expect(host.querySelector('textarea')?.placeholder).toBe(
+    'blockedPlaceholder'
+  );
+});

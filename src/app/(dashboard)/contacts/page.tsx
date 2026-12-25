@@ -49,7 +49,9 @@ import {
   SlidersHorizontal,
   Filter,
   X,
+  Ban,
 } from 'lucide-react';
+import { isContactBlocked } from '@/lib/contacts/block';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
@@ -290,6 +292,23 @@ export default function ContactsPage() {
   function confirmDelete(contact: Contact) {
     setDeleteTarget(contact);
     setDeleteConfirmOpen(true);
+  }
+
+  async function handleToggleBlock(contact: Contact) {
+    const nextBlocked = !isContactBlocked(contact);
+    const res = await fetch(`/api/contacts/${contact.id}/block`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ blocked: nextBlocked }),
+    });
+    if (!res.ok) {
+      toast.error(
+        nextBlocked ? t('toastFailedBlock') : t('toastFailedUnblock')
+      );
+      return;
+    }
+    toast.success(nextBlocked ? t('toastBlocked') : t('toastUnblocked'));
+    fetchContacts();
   }
 
   async function handleDelete() {
@@ -655,7 +674,11 @@ export default function ContactsPage() {
               contacts.map((contact) => (
                 <TableRow
                   key={contact.id}
-                  className="border-border hover:bg-muted/50 cursor-pointer"
+                  className={
+                    isContactBlocked(contact)
+                      ? 'border-border bg-destructive/10 hover:bg-destructive/15 cursor-pointer'
+                      : 'border-border hover:bg-muted/50 cursor-pointer'
+                  }
                   onClick={() => openDetail(contact.id)}
                 >
                   <TableCell onClick={(e) => e.stopPropagation()}>
@@ -666,11 +689,18 @@ export default function ContactsPage() {
                     />
                   </TableCell>
                   <TableCell className="text-foreground font-medium">
-                    {contact.name || (
-                      <span className="text-muted-foreground italic">
-                        {t('unnamed')}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {contact.name || (
+                        <span className="text-muted-foreground italic">
+                          {t('unnamed')}
+                        </span>
+                      )}
+                      {isContactBlocked(contact) && (
+                        <span className="bg-destructive/15 text-destructive inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium">
+                          {t('blockedBadge')}
+                        </span>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground font-mono text-xs">
                     {contact.phone}
@@ -744,6 +774,19 @@ export default function ContactsPage() {
                         >
                           <Pencil className="size-4" />
                           {t('editAction')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleToggleBlock(contact);
+                          }}
+                          className="text-popover-foreground focus:bg-muted focus:text-foreground"
+                          disabled={!canEdit}
+                        >
+                          <Ban className="size-4" />
+                          {isContactBlocked(contact)
+                            ? t('unblockAction')
+                            : t('blockAction')}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator className="bg-border" />
                         <DropdownMenuItem

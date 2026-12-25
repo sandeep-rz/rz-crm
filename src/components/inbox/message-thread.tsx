@@ -17,6 +17,7 @@ import { usePresence } from '@/hooks/use-presence';
 import { PresenceDot } from '@/components/presence/presence-dot';
 import { presenceLabel } from '@/lib/presence';
 import { cn } from '@/lib/utils';
+import { isContactBlocked } from '@/lib/contacts/block';
 import type {
   Conversation,
   Message,
@@ -1087,6 +1088,11 @@ export function MessageThread({
               <h2 className="text-foreground min-w-0 flex-1 truncate text-sm font-semibold">
                 {displayName}
               </h2>
+              {isContactBlocked(contact) && (
+                <span className="bg-destructive/15 text-destructive shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium">
+                  {t('blockedBadge')}
+                </span>
+              )}
               <span className="bg-primary-soft text-primary hidden shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium 2xl:inline">
                 WhatsApp
               </span>
@@ -1407,6 +1413,7 @@ export function MessageThread({
         onOpenTemplates={handleOpenTemplates}
         replyTo={replyTo}
         onClearReply={() => setReplyTo(null)}
+        contactBlocked={isContactBlocked(contact)}
       />
 
       <TemplatePicker

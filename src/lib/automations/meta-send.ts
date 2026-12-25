@@ -14,6 +14,10 @@ import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity';
 import { assertConversationInAccount } from '@/lib/whatsapp/conversation-scope';
 import { AutomationTemplateSendError } from './template-send-error';
 import { supabaseAdmin } from './admin-client';
+import {
+  CONTACT_BLOCKED_MESSAGE,
+  isContactBlocked,
+} from '@/lib/contacts/block';
 import type { PreparedTemplateMessage } from '@/lib/message-preparation/types';
 import type { SendTemplateMessageArgs } from '@/lib/whatsapp/meta-api';
 import { renderTemplateBody } from '@/lib/whatsapp/template-body';
@@ -141,7 +145,7 @@ async function sendViaMeta(
   // new tenancy column.
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone, wa_user_id')
+    .select('id, phone, wa_user_id, blocked_at')
     .eq('id', input.contactId)
     .eq('account_id', input.accountId)
     .maybeSingle();
@@ -154,6 +158,11 @@ async function sendViaMeta(
         Boolean(contactErr)
       );
     throw new Error('contact not found for this account');
+  }
+  if (isContactBlocked(contact)) {
+    if (input.kind === 'template')
+      throw new AutomationTemplateSendError('contact_blocked', false);
+    throw new Error(CONTACT_BLOCKED_MESSAGE);
   }
 
   // Same for the conversation the message lands in — see

@@ -17,6 +17,10 @@ import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity';
 import { assertConversationInAccount } from '@/lib/whatsapp/conversation-scope';
 import { supabaseAdmin } from './admin-client';
 import { getT } from '@/lib/i18n/translate';
+import {
+  CONTACT_BLOCKED_MESSAGE,
+  isContactBlocked,
+} from '@/lib/contacts/block';
 
 const t = getT('LibErrors');
 
@@ -98,12 +102,15 @@ export async function engineSendText(
 
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone, wa_user_id')
+    .select('id, phone, wa_user_id, blocked_at')
     .eq('id', args.contactId)
     .eq('account_id', args.accountId)
     .maybeSingle();
   if (contactErr || !contact) {
     throw new Error(t('send.contactNotFound'));
+  }
+  if (isContactBlocked(contact)) {
+    throw new Error(CONTACT_BLOCKED_MESSAGE);
   }
 
   // Same for the conversation the message lands in — see
@@ -216,12 +223,15 @@ export async function engineSendMedia(
 
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone, wa_user_id')
+    .select('id, phone, wa_user_id, blocked_at')
     .eq('id', args.contactId)
     .eq('account_id', args.accountId)
     .maybeSingle();
   if (contactErr || !contact) {
     throw new Error(t('send.contactNotFound'));
+  }
+  if (isContactBlocked(contact)) {
+    throw new Error(CONTACT_BLOCKED_MESSAGE);
   }
 
   // Same for the conversation the message lands in — see
@@ -382,12 +392,15 @@ async function sendInteractiveViaMeta(
   // Migration 017 moved both tables to account-scoped tenancy.
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone, wa_user_id')
+    .select('id, phone, wa_user_id, blocked_at')
     .eq('id', input.contactId)
     .eq('account_id', input.accountId)
     .maybeSingle();
   if (contactErr || !contact) {
     throw new Error(t('send.contactNotFound'));
+  }
+  if (isContactBlocked(contact)) {
+    throw new Error(CONTACT_BLOCKED_MESSAGE);
   }
 
   // Same for the conversation the message lands in — see

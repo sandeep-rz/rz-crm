@@ -25,6 +25,7 @@ import {
   type RetrySafety,
 } from './retry-safety';
 import { supabaseAdmin } from './admin-client';
+import { isContactBlocked } from '@/lib/contacts/block';
 import { isWithinTimeWindow } from './time-window';
 import {
   addContactTagIfAbsent,
@@ -145,7 +146,7 @@ export async function runAutomationsForTrigger(
     if (input.contactId) {
       const { data: owned, error: ownErr } = await db
         .from('contacts')
-        .select('id')
+        .select('id, blocked_at')
         .eq('id', input.contactId)
         .eq('account_id', input.accountId)
         .maybeSingle();
@@ -156,6 +157,13 @@ export async function runAutomationsForTrigger(
       if (!owned) {
         console.warn(
           '[automations] contact not in account, refusing dispatch',
+          input.contactId
+        );
+        return;
+      }
+      if (isContactBlocked(owned)) {
+        console.warn(
+          '[automations] contact is blocked, refusing dispatch',
           input.contactId
         );
         return;
@@ -231,12 +239,13 @@ export async function runAutomationForTrigger(
   if (input.contactId) {
     const { data: contact, error } = await db
       .from('contacts')
-      .select('id')
+      .select('id, blocked_at')
       .eq('id', input.contactId)
       .eq('account_id', input.accountId)
       .maybeSingle();
     if (error) throw new Error('automation contact ownership check failed');
     if (!contact) return null;
+    if (isContactBlocked(contact)) return null;
   }
   const { data, error } = await db
     .from('automations')
@@ -330,6 +339,20 @@ export async function resumePendingExecution(pending: {
 
   let context = savedContext;
   let contactId = pending.contact_id;
+  if (contactId) {
+    const { data: blockedContact, error: blockedError } = await db
+      .from('contacts')
+      .select('id, blocked_at')
+      .eq('id', contactId)
+      .eq('account_id', pending.account_id)
+      .maybeSingle();
+    if (blockedError)
+      throw new Error('wait continuation contact lookup failed');
+    if (!blockedContact || isContactBlocked(blockedContact)) {
+      await markPending(pending.id, 'done');
+      return;
+    }
+  }
   let pmsOrigin = false;
   if (
     pending.blocked_step_id ||
@@ -441,6 +464,20 @@ export async function resumePendingExecution(pending: {
     }
     pmsOrigin = true;
     contactId = reservation.contact_id;
+    if (contactId) {
+      const { data: blockedContact, error: blockedError } = await db
+        .from('contacts')
+        .select('id, blocked_at')
+        .eq('id', contactId)
+        .eq('account_id', pending.account_id)
+        .maybeSingle();
+      if (blockedError)
+        throw new Error('wait continuation contact lookup failed');
+      if (!blockedContact || isContactBlocked(blockedContact)) {
+        await markPending(pending.id, 'done');
+        return;
+      }
+    }
     context = {
       ...savedContext,
       reservation,

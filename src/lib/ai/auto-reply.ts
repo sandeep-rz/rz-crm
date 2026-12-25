@@ -13,6 +13,7 @@ import {
 } from '@/lib/flows/meta-send';
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import { isContactBlocked } from '@/lib/contacts/block';
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -60,6 +61,14 @@ export async function dispatchInboundToAiReply(
 
   try {
     const db = supabaseAdmin();
+
+    const { data: blockedContact } = await db
+      .from('contacts')
+      .select('id, blocked_at')
+      .eq('id', contactId)
+      .eq('account_id', accountId)
+      .maybeSingle();
+    if (isContactBlocked(blockedContact)) return;
 
     const config = await loadAiConfig(db, accountId);
     if (!config || !config.autoReplyEnabled) return;

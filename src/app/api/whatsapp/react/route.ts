@@ -4,6 +4,10 @@ import { sendReactionMessage } from '@/lib/whatsapp/meta-api';
 import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
 import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity';
 import {
+  CONTACT_BLOCKED_MESSAGE,
+  isContactBlocked,
+} from '@/lib/contacts/block';
+import {
   checkRateLimit,
   rateLimitResponse,
   RATE_LIMITS,
@@ -69,7 +73,7 @@ export async function POST(request: Request) {
     const { data: conversation, error: convError } = await supabase
       .from('conversations')
       .select(
-        'id, account_id, whatsapp_config_id, contact:contacts(phone, wa_user_id)'
+        'id, account_id, whatsapp_config_id, contact:contacts(phone, wa_user_id, blocked_at)'
       )
       .eq('id', targetMessage.conversation_id)
       .eq('account_id', accountId)
@@ -87,6 +91,13 @@ export async function POST(request: Request) {
       : conversation.contact;
     // Phone number, or the business-scoped user ID for a contact Meta
     // never gave us a number for (issue #519).
+    if (isContactBlocked(contact)) {
+      return NextResponse.json(
+        { error: CONTACT_BLOCKED_MESSAGE },
+        { status: 403 }
+      );
+    }
+
     const sendTarget = resolveContactSendTarget(contact);
     if (!sendTarget) {
       return NextResponse.json(

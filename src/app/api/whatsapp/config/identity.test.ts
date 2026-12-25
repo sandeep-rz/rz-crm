@@ -37,6 +37,7 @@ vi.mock('@/lib/whatsapp/meta-api', () => ({
   listWabaPhoneNumbers: async () => [{ id: h.phone }],
   registerPhoneNumber: h.register,
   subscribeWabaToApp: h.subscribe,
+  unsubscribeWabaFromApp: vi.fn(),
 }));
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
@@ -46,8 +47,12 @@ vi.mock('@supabase/supabase-js', () => ({
         select: () => b,
         eq: () => b,
         neq: () => b,
+        insert: h.write,
+        update: h.write,
+        single: async () => ({ data: { id: 'connection' }, error: null }),
         maybeSingle: async () => ({ data: null, error: null }),
       };
+      (b as { head?: boolean }).head = false;
       return b;
     },
   }),
@@ -62,6 +67,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => b,
         eq: () => b,
         update: h.write,
+        insert: h.write,
         maybeSingle: async () => ({
           data:
             table === 'profiles'
@@ -76,7 +82,19 @@ vi.mock('@/lib/supabase/server', () => ({
                 },
           error: null,
         }),
+        single: async () => ({ data: { id: 'connection' }, error: null }),
       };
+      if (table === 'whatsapp_config') {
+        (b as { select: () => typeof b }).select = () => ({
+          ...b,
+          eq: () => ({
+            ...b,
+            maybeSingle: b.maybeSingle,
+            head: true,
+            count: 0,
+          }),
+        });
+      }
       return b;
     },
   }),

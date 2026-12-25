@@ -46,7 +46,7 @@ it('preserves Meta user fields from the real transport response parser', async (
     details: 'Body format is invalid.',
   });
 });
-it('proves the exact example compiles to positional JSON on the v21.0 wire', async () => {
+it('proves the exact example compiles to positional JSON on the v26.0 wire', async () => {
   const entries = [
     ['contact.first_name', 'Contact first name', 'Sandeep'],
     ['listing.name', 'Listing name', 'Luxury 1BHK near Cyber Hub'],
@@ -80,7 +80,7 @@ it('proves the exact example compiles to positional JSON on the v21.0 wire', asy
     payload: buildMetaTemplatePayload(compiled.transport),
   });
   expect(fetch.mock.calls[0][0]).toBe(
-    'https://graph.facebook.com/v21.0/selected-waba/message_templates'
+    'https://graph.facebook.com/v26.0/selected-waba/message_templates'
   );
   const wire = JSON.parse(fetch.mock.calls[0][1].body);
   expect(wire.components).toEqual([

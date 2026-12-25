@@ -16,6 +16,7 @@ import {
   listWabaPhoneNumbers,
   registerPhoneNumber,
   subscribeWabaToApp,
+  unsubscribeWabaFromApp,
   verifyPhoneNumber,
 } from '@/lib/whatsapp/meta-api';
 import {
@@ -29,7 +30,7 @@ import {
   isNumericMetaId,
   phoneNumberBelongsToWaba,
 } from '@/lib/whatsapp/waba-pairing';
-import { encrypt } from '@/lib/whatsapp/encryption';
+import { decrypt, encrypt } from '@/lib/whatsapp/encryption';
 import { resolveVerifyTokenForSave } from '@/lib/whatsapp/verify-token';
 
 /**
@@ -579,7 +580,7 @@ export async function POST(request: Request) {
     };
 
     if (existing) {
-      const { error: updateError } = await supabase
+      const { error: updateError } = await supabaseAdmin()
         .from('whatsapp_config')
         .update(baseRow)
         .eq('id', existing.id)
@@ -601,7 +602,7 @@ export async function POST(request: Request) {
         .select('id', { count: 'exact', head: true })
         .eq('account_id', accountId);
       const shouldBePrimary = (count ?? 0) === 0;
-      const { data: inserted, error: insertError } = await supabase
+      const { data: inserted, error: insertError } = await supabaseAdmin()
         .from('whatsapp_config')
         .insert({
           account_id: accountId,
@@ -722,7 +723,7 @@ export async function PATCH(request: Request) {
     if (typeof body.mirror_inbound_media === 'boolean') {
       changes.mirror_inbound_media = body.mirror_inbound_media;
     }
-    const { error } = await supabase
+    const { error } = await supabaseAdmin()
       .from('whatsapp_config')
       .update(changes)
       .eq('id', id)
@@ -796,6 +797,23 @@ export async function DELETE(request: Request) {
         { error: 'WhatsApp connection not found' },
         { status: 404 }
       );
+
+    const { data: connectionRow } = await supabaseAdmin()
+      .from('whatsapp_config')
+      .select('waba_id, access_token')
+      .eq('id', connectionId)
+      .eq('account_id', accountId)
+      .maybeSingle();
+    if (connectionRow?.waba_id && connectionRow.access_token) {
+      try {
+        await unsubscribeWabaFromApp({
+          wabaId: connectionRow.waba_id,
+          accessToken: decrypt(connectionRow.access_token),
+        });
+      } catch (err) {
+        console.warn('[whatsapp/config DELETE] WABA unsubscribe failed:', err);
+      }
+    }
 
     const { data: promotedConnectionId, error: deleteError } =
       await supabase.rpc('delete_whatsapp_connection', {

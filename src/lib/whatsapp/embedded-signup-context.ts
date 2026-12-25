@@ -108,9 +108,18 @@ export function signupEvent(origin: string, value: unknown) {
     return null;
   }
 }
+const embeddedSignupAppId =
+  process.env.NEXT_PUBLIC_META_APP_ID?.trim() ||
+  process.env.META_APP_ID?.trim() ||
+  '';
+const embeddedSignupConfigId =
+  process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID?.trim() ||
+  process.env.META_EMBEDDED_SIGNUP_CONFIG_ID?.trim() ||
+  '';
+
 export const embeddedSignupConfig = {
-  appId: '1444327167651307',
-  configId: '1445638484111991',
+  appId: embeddedSignupAppId || '1444327167651307',
+  configId: embeddedSignupConfigId || '1445638484111991',
   // Matches this app's Meta Embedded Signup Builder SDK initialization snippet.
   // This is independent of the existing server-side Graph API version.
   sdkVersion: 'v26.0',

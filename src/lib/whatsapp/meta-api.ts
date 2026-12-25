@@ -13,7 +13,7 @@ import { acquireMetaSend } from './send-policy';
 
 import { isBusinessScopedUserId } from './wa-identity';
 
-const META_API_VERSION = 'v21.0';
+const META_API_VERSION = 'v26.0';
 const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`;
 
 export interface MetaSendResult {
@@ -288,6 +288,21 @@ export interface SubscribeWabaToAppArgs {
  * Subscribe the WABA to this Meta app's webhook. Idempotent — Meta
  * returns success even when the subscription already exists.
  */
+export async function unsubscribeWabaFromApp(
+  args: SubscribeWabaToAppArgs
+): Promise<void> {
+  const { wabaId, accessToken } = args;
+  const url = `${META_API_BASE}/${wabaId}/subscribed_apps`;
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: args.signal,
+  });
+  if (!response.ok && response.status !== 404) {
+    await throwMetaError(response, `Meta API error: ${response.status}`);
+  }
+}
+
 export async function subscribeWabaToApp(
   args: SubscribeWabaToAppArgs
 ): Promise<void> {

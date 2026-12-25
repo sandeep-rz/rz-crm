@@ -142,8 +142,7 @@ export async function runInitialPmsPropertySync(
       options.reservationStore ?? new SupabasePmsReservationSyncStore();
     const seenCursors = new Set(checkpoint.seenCursors);
     const deadline =
-      Date.now() +
-      (options.sliceBudgetMs ?? PMS_INITIAL_SYNC_SLICE_BUDGET_MS);
+      Date.now() + (options.sliceBudgetMs ?? PMS_INITIAL_SYNC_SLICE_BUDGET_MS);
     let pages = 0;
 
     const yieldSlice = async (): Promise<InitialSyncResult> => {

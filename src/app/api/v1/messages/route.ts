@@ -108,6 +108,32 @@ export async function POST(request: Request) {
         : null
     );
 
+    let templateId =
+      typeof template?.id === 'string'
+        ? template.id
+        : typeof body.template_id === 'string'
+          ? body.template_id
+          : undefined;
+    if (
+      !templateId &&
+      type === 'template' &&
+      typeof template?.name === 'string'
+    ) {
+      const { data: templateRow } = await ctx.supabase
+        .from('message_templates')
+        .select('id')
+        .eq('account_id', ctx.accountId)
+        .eq('name', template.name)
+        .maybeSingle();
+      templateId = templateRow?.id as string | undefined;
+    }
+    const reservationId =
+      typeof template?.reservation_id === 'string'
+        ? template.reservation_id
+        : typeof body.pms_reservation_id === 'string'
+          ? body.pms_reservation_id
+          : undefined;
+
     const result = await sendMessageToConversation(
       ctx.supabase,
       ctx.accountId,
@@ -131,7 +157,13 @@ export async function POST(request: Request) {
           typeof body.reply_to_message_id === 'string'
             ? body.reply_to_message_id
             : null,
-      }
+      },
+      templateId
+        ? {
+            templateId,
+            reservationId,
+          }
+        : undefined
     );
 
     return ok(

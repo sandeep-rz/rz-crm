@@ -407,7 +407,7 @@ export async function POST(request: Request) {
       if (error)
         throw new SignupError(
           409,
-          'The signup lease expired or changed. Recover saved setup to continue.'
+          'The signup lease expired or changed. Start setup again to continue.'
         );
     };
     await assertLease();
@@ -433,7 +433,7 @@ export async function POST(request: Request) {
       if (error)
         throw new SignupError(
           409,
-          'Could not save verified Business app mode. Recover saved setup.'
+          'Could not save verified Business app mode. Start setup again.'
         );
       mode = 'coexistence';
     }
@@ -453,7 +453,7 @@ export async function POST(request: Request) {
       if (error)
         throw new SignupError(
           409,
-          'Registration lease changed or a previous attempt needs reconciliation. Recover saved setup.'
+          'Registration lease changed or a previous attempt needs reconciliation. Start setup again.'
         );
       await activation.register();
     }
@@ -472,7 +472,7 @@ export async function POST(request: Request) {
     if (finishError)
       throw new SignupError(
         503,
-        'Meta setup was verified but database finalization needs recovery. Use Recover saved setup; a new Facebook authorization is not required.'
+        'Meta setup was verified but database finalization needs recovery. Use Start setup again; a new Facebook authorization is not required.'
       );
     if (mode === 'coexistence') {
       // A sync failure must not misreport an already connected account as failed.
@@ -505,6 +505,20 @@ export async function POST(request: Request) {
           () => {},
           () => {}
         );
+      if (
+        error instanceof SignupError &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
+        await admin()
+          .rpc('delete_whatsapp_registration_tombstone', {
+            p_attempt: claimedId,
+          })
+          .then(
+            () => {},
+            () => {}
+          );
+      }
       if (actor)
         await admin()
           .rpc('clear_unfinished_whatsapp_signup', {

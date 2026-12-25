@@ -74,7 +74,7 @@ async function graph(
       const guidance =
         code === 2494064 || code === 3441034
           ? signupEligibilityError(code)
-          : `Meta rejected this step${code !== undefined ? ` (error ${code})` : ''}. Recover saved setup when available, or review eligibility with Meta support.`;
+          : `Meta rejected this step${code !== undefined ? ` (error ${code})` : ''}. Start setup again when available, or review eligibility with Meta support.`;
       throw new SignupError(
         response.status >= 500 ? 502 : 400,
         userMessage ? `${userMessage} ${guidance}` : guidance,
@@ -86,7 +86,7 @@ async function graph(
     if (error instanceof SignupError) throw error;
     throw new SignupError(
       502,
-      'Meta could not complete this step. Recover saved setup when available, or retry signup.'
+      'Meta could not complete this step. Start setup again when available, or retry signup.'
     );
   }
 }
@@ -246,7 +246,7 @@ export async function activateSignup(
     if (!isSubscribed(await getSubscribedApps(args)))
       throw new SignupError(
         502,
-        'Meta webhook subscription could not be verified. Recover saved setup to retry.'
+        'Meta webhook subscription could not be verified. Start setup again to retry.'
       );
   }
   const subscribedAt = new Date().toISOString();
@@ -306,12 +306,12 @@ export async function activateSignup(
         if (result.success !== true)
           throw new SignupError(
             502,
-            'Phone registration failed. Recover saved setup to check its state.'
+            'Phone registration failed. Start setup again to check its state.'
           );
         if ((await readPhone()).status !== 'CONNECTED')
           throw new SignupError(
             502,
-            'Meta has not confirmed phone registration. Recover saved setup to verify again.'
+            'Meta has not confirmed phone registration. Start setup again to verify again.'
           );
         return new Date().toISOString();
       },
@@ -342,7 +342,7 @@ export async function verifySignupActivation(
   )
     throw new SignupError(
       502,
-      'Meta webhook subscription is not verified. Recover saved setup to retry.'
+      'Meta webhook subscription is not verified. Start setup again to retry.'
     );
   const subscribedAt = new Date().toISOString();
   if (mode === 'coexistence') {
@@ -356,7 +356,7 @@ export async function verifySignupActivation(
   if (phone.id !== context.phone_number_id || phone.status !== 'CONNECTED')
     throw new SignupError(
       502,
-      'Meta phone registration is not verified. Recover saved setup to retry.'
+      'Meta phone registration is not verified. Start setup again to retry.'
     );
   return { registeredAt: new Date().toISOString(), subscribedAt };
 }

@@ -31,7 +31,13 @@ export interface MirrorStorage {
       body: Uint8Array | Buffer,
       options: { contentType: string; cacheControl: string; upsert: boolean }
     ): Promise<{ error: { message: string } | null }>;
-    getPublicUrl(path: string): { data: { publicUrl: string } };
+    createSignedUrl(
+      path: string,
+      expiresIn: number
+    ): Promise<{
+      data: { signedUrl: string } | null;
+      error: { message: string } | null;
+    }>;
   };
 }
 
@@ -229,10 +235,11 @@ export async function mirrorInboundMedia(
       return null;
     }
 
-    const {
-      data: { publicUrl },
-    } = storage.from(MIRROR_BUCKET).getPublicUrl(path);
-    return publicUrl || null;
+    const { data, error: signedError } = await storage
+      .from(MIRROR_BUCKET)
+      .createSignedUrl(path, 60 * 60 * 24 * 7);
+    if (signedError || !data?.signedUrl) return null;
+    return data.signedUrl;
   } catch (error) {
     console.warn(
       `[mirror-media] could not mirror ${mediaId}:`,

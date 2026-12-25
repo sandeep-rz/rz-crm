@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
 
+import { isBusinessScopedUserId } from '@/lib/whatsapp/wa-identity';
+
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {};
@@ -9,6 +11,14 @@ const phone = (v: unknown) =>
   typeof v === 'string' && /^\+?[1-9]\d{6,14}$/.test(v)
     ? v.replace(/^\+/, '')
     : null;
+const coexistencePeer = (value: unknown) => {
+  const digits = phone(value);
+  if (digits) return digits;
+  if (typeof value === 'string' && isBusinessScopedUserId(value)) {
+    return value.trim();
+  }
+  return null;
+};
 const timestamp = (v: unknown) => {
   const n = typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN;
   return Number.isFinite(n) && n > 0 && n < 253402300799
@@ -146,7 +156,7 @@ export function coexistenceRecords(
       for (const thread of arr(h.threads))
         for (const message of arr(obj(thread).messages)) {
           if (!own) throw new Error('Missing history business number.');
-          addMessage(message, phone(obj(thread).id), true);
+          addMessage(message, coexistencePeer(obj(thread).id), true);
         }
       const denied = arr(h.errors).some((e) => obj(e).code === 2593109);
       const progress =
@@ -165,13 +175,13 @@ export function coexistenceRecords(
     // Separate media payloads identify a pre-existing message. Do not create a
     // new conversation from their from field: it may be the business itself.
     for (const message of arr(v.messages))
-      addMessage(message, phone(obj(message).from), true, true);
+      addMessage(message, coexistencePeer(obj(message).from), true, true);
   } else if (field === 'smb_app_state_sync') {
     for (const raw of arr(v.state_sync)) {
       const s = obj(raw),
         c = obj(s.contact),
         at = timestamp(obj(s.metadata).timestamp),
-        peer = phone(c.phone_number);
+        peer = coexistencePeer(c.phone_number) ?? coexistencePeer(c.user_id);
       if (s.type !== 'contact') continue;
       if (!at || !peer || !['add', 'remove'].includes(String(s.action)))
         throw new Error('Invalid app contact sync.');

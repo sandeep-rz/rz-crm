@@ -210,7 +210,7 @@ export async function processWebhook(
       }
 
       if (!configRows || configRows.length === 0) {
-        throw new Error('connection_unresolved');
+        throw new Error('connection_orphaned');
       }
 
       if (configRows.length > 1) {

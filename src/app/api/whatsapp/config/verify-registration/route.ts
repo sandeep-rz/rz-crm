@@ -5,6 +5,7 @@ import {
 } from '@/lib/rate-limit';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import {
   explainMetaError,
@@ -186,6 +187,32 @@ export async function GET(request: Request) {
     checks.phone_metadata_ok &&
     (checks.waba_subscribed_to_app ?? false) &&
     checks.locally_marked_registered;
+
+  if (
+    !live &&
+    checks.token_decryptable &&
+    config.status === 'connected' &&
+    (!checks.phone_metadata_ok ||
+      checks.waba_subscribed_to_app === false ||
+      phoneFailure?.httpStatus === 401 ||
+      phoneFailure?.httpStatus === 403)
+  ) {
+    const admin = createAdminClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    );
+    await admin
+      .from('whatsapp_config')
+      .update({
+        status: 'disconnected',
+        last_registration_error:
+          errors[0] ??
+          'WhatsApp credentials are no longer valid. Reconnect to continue.',
+        connected_at: null,
+      })
+      .eq('id', config.id)
+      .eq('account_id', accountId);
+  }
 
   return NextResponse.json(
     {

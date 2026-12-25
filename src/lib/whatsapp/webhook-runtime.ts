@@ -136,6 +136,7 @@ export async function captureWhatsAppDelivery(
 const safeFailureReasons = new Set([
   'coexistence_routing_unresolved',
   'connection_unresolved',
+  'connection_orphaned',
   'connection_lookup_failed',
   'connection_asset_mismatch',
   'invalid_inbound_identity',

@@ -19,7 +19,7 @@ for file in "$root"/supabase/migrations/*.sql; do
     timestamped+=("$file")
   elif [[ "$name" =~ ^([0-9]{2}|[0-9]{3})_.+\.sql$ ]]; then
     version="${name%%_*}"
-    if (( 10#$version < 1 || 10#$version > 99 )); then
+    if (( 10#$version < 1 || 10#$version > 109 )); then
       echo "Unexpected baseline migration: $name" >&2
       exit 1
     fi

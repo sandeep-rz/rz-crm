@@ -38,9 +38,12 @@ function fakeStorage(uploadError: { message: string } | null = null) {
           uploads.push({ bucket, path, body, options });
           return { error: uploadError };
         },
-        getPublicUrl(path: string) {
+        async createSignedUrl(path: string) {
           return {
-            data: { publicUrl: `https://cdn.test/storage/${bucket}/${path}` },
+            data: {
+              signedUrl: `https://cdn.test/storage/${bucket}/${path}?signed=1`,
+            },
+            error: null,
           };
         },
       };
@@ -138,7 +141,7 @@ describe('mirrorInboundMedia', () => {
     vi.restoreAllMocks();
   });
 
-  it('uploads to chat-media and returns the durable public URL', async () => {
+  it('uploads to chat-media and returns a signed bucket URL', async () => {
     const { storage, uploads } = fakeStorage();
     const download = fakeDownload(1024);
 
@@ -158,7 +161,7 @@ describe('mirrorInboundMedia', () => {
     );
     expect(uploads[0].options.contentType).toBe('image/jpeg');
     expect(url).toBe(
-      `https://cdn.test/storage/chat-media/account-${ACCOUNT}/inbound/${MEDIA_ID}-image-1754899200.jpg`
+      `https://cdn.test/storage/chat-media/account-${ACCOUNT}/inbound/${MEDIA_ID}-image-1754899200.jpg?signed=1`
     );
   });
 

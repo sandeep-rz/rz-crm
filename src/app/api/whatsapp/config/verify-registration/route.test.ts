@@ -14,6 +14,17 @@ vi.mock('@/lib/whatsapp/meta-api', async (original) => ({
   getSubscribedApps: h.subscribed,
 }));
 vi.mock('@/lib/whatsapp/encryption', () => ({ decrypt: h.decrypt }));
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    from: () => ({
+      update: () => ({
+        eq: () => ({
+          eq: async () => ({ error: null }),
+        }),
+      }),
+    }),
+  }),
+}));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
     auth: {

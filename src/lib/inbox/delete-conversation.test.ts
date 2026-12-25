@@ -28,6 +28,14 @@ describe('chat attachment cleanup', () => {
     expect(ownedChatMediaPath(url, 'a', base)).toBe(
       'account-a/inbound/photo.jpg'
     );
+    expect(
+      ownedChatMediaPath(
+        'https://cdn.example.net/account-a/outbound.jpg',
+        'a',
+        base,
+        'https://cdn.example.net'
+      )
+    ).toBe('account-a/outbound.jpg');
     for (const unsafe of [
       url.replace(base, 'https://external.test'),
       url.replace('account-a', 'account-b'),

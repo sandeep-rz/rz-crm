@@ -1,5 +1,11 @@
 import { downloadMedia } from './meta-api';
 import { extensionForMime } from '@/lib/media/filename';
+import { isInboundMirrorKey } from '@/lib/storage/crm-media-authorization';
+import {
+  isCrmS3Configured,
+  putCrmObject,
+  publicUrlForCrmObjectKey,
+} from '@/lib/storage/crm-s3';
 import { buildMediaPath, MEDIA_MAX_BYTES } from '@/lib/storage/upload-media';
 
 /**
@@ -215,6 +221,27 @@ export async function mirrorInboundMedia(
     // already makes this path unique AND stable, and it's the stability
     // that makes a redelivery idempotent rather than duplicative.
     const path = buildMediaPath(accountId, objectName, null, MIRROR_FOLDER);
+
+    if (
+      isCrmS3Configured() &&
+      isInboundMirrorKey({ accountId, key: path })
+    ) {
+      try {
+        await putCrmObject({
+          bucketType: 'crm-chat',
+          key: path,
+          body: buffer,
+          contentType: uploadType,
+          cacheControl: 'public, max-age=31536000',
+        });
+        return publicUrlForCrmObjectKey(path);
+      } catch (s3Error) {
+        console.warn(
+          `[mirror-media] S3 upload failed for ${mediaId}:`,
+          s3Error instanceof Error ? s3Error.message : s3Error
+        );
+      }
+    }
 
     // `upsert: true` for that same reason: on the rare Meta redelivery
     // the second pass rewrites byte-identical content at the same key

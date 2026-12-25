@@ -179,10 +179,15 @@ export function MessageComposer({
   }, [draft]);
 
   // Best-effort GC of a staged object the user never sent. Fire-and-forget.
-  const removeStaged = useCallback((path: string | undefined) => {
-    if (!path) return;
-    void deleteAccountMedia(CHAT_MEDIA_BUCKET, path).catch(() => {});
-  }, []);
+  const removeStaged = useCallback(
+    (path: string | undefined, publicUrl?: string) => {
+      if (!path) return;
+      void deleteAccountMedia(CHAT_MEDIA_BUCKET, path, publicUrl).catch(
+        () => {}
+      );
+    },
+    []
+  );
 
   // Voice recording state. The recorder encodes Ogg/Opus in-browser
   // (opus-recorder) so there's no server-side transcode.
@@ -218,7 +223,7 @@ export function MessageComposer({
       cancelledRef.current = true;
       // stop() releases the mic stream + audio context inside opus-recorder.
       void recorderRef.current?.stop().catch(() => {});
-      removeStaged(draftRef.current?.path);
+      removeStaged(draftRef.current?.path, draftRef.current?.mediaUrl);
     };
   }, [clearTimer, removeStaged]);
 
@@ -423,7 +428,7 @@ export function MessageComposer({
           file
         );
         // Replacing an existing draft? GC the previous object first.
-        removeStaged(draftRef.current?.path);
+        removeStaged(draftRef.current?.path, draftRef.current?.mediaUrl);
         setDraft({
           kind,
           mediaUrl: publicUrl,
@@ -473,7 +478,7 @@ export function MessageComposer({
           CHAT_MEDIA_BUCKET,
           file
         );
-        removeStaged(draftRef.current?.path);
+        removeStaged(draftRef.current?.path, draftRef.current?.mediaUrl);
         setDraft({
           kind: 'audio',
           mediaUrl: publicUrl,
@@ -573,9 +578,9 @@ export function MessageComposer({
 
   // Discard GCs the staged object — it was uploaded but never sent.
   const discardDraft = useCallback(() => {
-    removeStaged(draft?.path);
+    removeStaged(draft?.path, draft?.mediaUrl);
     setDraft(null);
-  }, [draft?.path, removeStaged]);
+  }, [draft?.path, draft?.mediaUrl, removeStaged]);
 
   const setCaption = useCallback((caption: string) => {
     setDraft((d) => (d ? { ...d, caption } : d));

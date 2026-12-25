@@ -1,32 +1,67 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import {
+  getPublicCrmMediaCdnBase,
+  isCrmMediaCdnUrl,
+  normalizeCdnBase,
+} from '@/lib/storage/crm-media-cdn';
+import {
+  deleteCrmObjectByKey,
+  isCrmS3Configured,
+} from '@/lib/storage/crm-s3';
+
+function validateAccountScopedPath(
+  path: string,
+  accountId: string
+): string | null {
+  if (
+    decodeURIComponent(path)
+      .split('/')
+      .some((part) => part === '..' || part === '.')
+  ) {
+    return null;
+  }
+  if (!/^[a-zA-Z0-9_./-]+$/.test(path)) return null;
+  if (
+    !path.startsWith(`account-${accountId}/`) ||
+    path.split('/').some((part) => part === '..' || part === '.')
+  ) {
+    return null;
+  }
+  return path;
+}
+
 /** Only local, account-owned chat uploads can be removed. Never touch Meta or external URLs. */
 export function ownedChatMediaPath(
   url: string,
   accountId: string,
-  supabaseUrl: string
+  supabaseUrl: string,
+  cdnBase?: string | null
 ): string | null {
   try {
     if (
       decodeURIComponent(url)
         .split(/[/?#]/)
         .some((part) => part === '..' || part === '.')
-    )
+    ) {
       return null;
+    }
+
+    const cdn =
+      normalizeCdnBase(cdnBase ?? undefined) ?? getPublicCrmMediaCdnBase();
+    if (cdn && isCrmMediaCdnUrl(url, cdn)) {
+      const path = decodeURIComponent(url.slice(cdn.length + 1).split('?')[0]);
+      return validateAccountScopedPath(path, accountId);
+    }
+
     const parsed = new URL(url);
     const base = new URL(supabaseUrl);
     const prefix = '/storage/v1/object/public/chat-media/';
-    if (parsed.origin !== base.origin || !parsed.pathname.startsWith(prefix))
+    if (parsed.origin !== base.origin || !parsed.pathname.startsWith(prefix)) {
       return null;
+    }
     const path = decodeURIComponent(parsed.pathname.slice(prefix.length));
-    // Encoded/legacy names have ambiguous URL aliases; retain them conservatively.
-    if (!/^[a-zA-Z0-9_./-]+$/.test(path)) return null;
-    if (
-      !path.startsWith(`account-${accountId}/`) ||
-      path.split('/').some((part) => part === '..' || part === '.')
-    )
-      return null;
-    return path;
+    return validateAccountScopedPath(path, accountId);
   } catch {
     return null;
   }
@@ -39,19 +74,31 @@ export async function cleanupConversationMedia(
   supabaseUrl: string
 ): Promise<string[]> {
   const failed: string[] = [];
+  const cdn = getPublicCrmMediaCdnBase();
+  const useS3 = isCrmS3Configured() && Boolean(cdn);
+
   for (const url of new Set(urls)) {
-    const path = ownedChatMediaPath(url, accountId, supabaseUrl);
+    const path = ownedChatMediaPath(url, accountId, supabaseUrl, cdn);
     if (!path) continue;
     const { data: referenced, error } = await db.rpc(
       'conversation_media_is_referenced',
       { p_url: url, p_path: path }
     );
-    // Fail closed when reference checking is unavailable or ambiguous.
     if (error || typeof referenced !== 'boolean') {
       failed.push(url);
       continue;
     }
     if (referenced) continue;
+
+    if (useS3 && isCrmMediaCdnUrl(url, cdn!)) {
+      try {
+        await deleteCrmObjectByKey({ bucketType: 'crm-chat', key: path });
+      } catch {
+        failed.push(url);
+      }
+      continue;
+    }
+
     const { error: removeError } = await db.storage
       .from('chat-media')
       .remove([path]);

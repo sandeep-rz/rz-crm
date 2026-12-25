@@ -711,9 +711,11 @@ export function MessageThread({
             res.status < 500 &&
             res.status !== 408
           ) {
-            void deleteAccountMedia(CHAT_MEDIA_BUCKET, payload.path).catch(
-              () => {}
-            );
+            void deleteAccountMedia(
+              CHAT_MEDIA_BUCKET,
+              payload.path,
+              payload.mediaUrl
+            ).catch(() => {});
           }
           return;
         }

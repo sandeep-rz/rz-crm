@@ -1,17 +1,19 @@
 import { createClient } from '@/lib/supabase/client';
 
+import { getPublicCrmMediaCdnBase } from './crm-media-cdn';
+import {
+  legacyBucketToCrmType,
+  type LegacyMediaBucket,
+} from './crm-media-types';
+
 /**
- * Shared media-upload helper for Supabase Storage buckets that use the
- * account-scoped path convention introduced in migration 020
- * (`flow-media`) and reused by migration 023 (`chat-media`):
+ * Shared media-upload helper for account-scoped chat/flow media:
  *
- *   <bucket>/account-<account_id>/<timestamp>-<basename>.<ext>
+ *   account-<account_id>/<timestamp>-<basename>.<ext>
  *
- * The first path segment (`account-<uuid>`) is what the bucket's RLS
- * write policies match on, so every caller MUST go through here rather
- * than hand-rolling a path — a mismatched segment is silently rejected
- * by RLS. Both the Flows builder (`node-config-form`) and the inbox
- * composer call this so the logic lives in exactly one place.
+ * When `NEXT_PUBLIC_CRM_MEDIA_CDN_URL` is set, uploads use S3 presigned
+ * PUT via `/api/media/presigned-urls` (same flow as rz-api). Otherwise
+ * objects go to Supabase Storage (`chat-media` / `flow-media`).
  */
 
 /** 16 MB — matches the `file_size_limit` on both buckets (migrations 016/020/023). */
@@ -33,25 +35,18 @@ export const MEDIA_MAX_BYTES_BY_KIND = {
   document: 16 * 1024 * 1024,
 } as const;
 
+export function isClientCrmS3MediaEnabled(): boolean {
+  return Boolean(getPublicCrmMediaCdnBase());
+}
+
+function assertLegacyBucket(bucket: string): LegacyMediaBucket {
+  if (bucket === 'chat-media' || bucket === 'flow-media') return bucket;
+  throw new Error(`Unsupported media bucket: ${bucket}`);
+}
+
 /**
  * Build the account-scoped object path for an upload. Pure + exported so
  * it can be unit-tested without a Supabase client.
- *
- * - `basename` is stripped of its extension, lower-cased non-safe chars
- *   are collapsed to `_`, and it's capped at 40 chars (falls back to
- *   "file" when empty).
- * - The timestamp + the original name keep collisions between two
- *   concurrent uploads astronomically unlikely.
- *
- * `now = null` omits the timestamp prefix entirely. That's for callers
- * whose name is already unique AND who need the path to be *stable*
- * across repeated calls — the inbound mirror (`@/lib/whatsapp/
- * mirror-inbound-media`) keys on Meta's media id so a redelivered
- * webhook rewrites one object instead of orphaning a second copy.
- *
- * `subfolder` inserts one level below `account-<id>`. The bucket's RLS
- * write policies only match the FIRST path segment (migrations 020/023),
- * so nesting below it is free.
  */
 export function buildMediaPath(
   accountId: string,
@@ -59,9 +54,6 @@ export function buildMediaPath(
   now: number | null = Date.now(),
   subfolder?: string
 ): string {
-  // Only treat the trailing segment as an extension when there's a real
-  // one — a bare name like "README" has no extension and falls back to
-  // "bin" rather than becoming "readme".
   const hasExt = /\.[^.]+$/.test(fileName);
   const ext = hasExt ? fileName.split('.').pop()!.toLowerCase() : 'bin';
   const safeBase =
@@ -79,20 +71,48 @@ export function buildMediaPath(
 export interface UploadAccountMediaResult {
   /** Public URL Meta can fetch at send time. */
   publicUrl: string;
-  /** Storage object path (account-scoped). */
+  /** Storage object path (account-scoped S3 key or Supabase path). */
   path: string;
 }
 
-/**
- * Upload a file to an account-scoped Storage bucket and return its public
- * URL. Throws with a user-facing message on auth / account-resolution /
- * upload failure — callers surface it via a toast.
- *
- * Size validation is the caller's responsibility (limits can differ per
- * feature); `MEDIA_MAX_BYTES` is exported for the common case.
- */
-export async function uploadAccountMedia(
-  bucket: string,
+async function uploadAccountMediaViaS3(
+  bucket: LegacyMediaBucket,
+  file: File
+): Promise<UploadAccountMediaResult> {
+  const bucketType = legacyBucketToCrmType(bucket);
+  const res = await fetch('/api/media/presigned-urls', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      bucketType,
+      fileType: file.type,
+      fileName: file.name,
+    }),
+  });
+  const payload = (await res.json()) as {
+    signedUrl?: string;
+    fileUrl?: string;
+    path?: string;
+    error?: string;
+  };
+  if (!res.ok || !payload.signedUrl || !payload.fileUrl || !payload.path) {
+    throw new Error(payload.error || 'Could not start media upload.');
+  }
+
+  const uploadRes = await fetch(payload.signedUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': file.type },
+    body: file,
+  });
+  if (!uploadRes.ok) {
+    throw new Error('Upload to storage failed.');
+  }
+
+  return { publicUrl: payload.fileUrl, path: payload.path };
+}
+
+async function uploadAccountMediaViaSupabase(
+  bucket: LegacyMediaBucket,
   file: File
 ): Promise<UploadAccountMediaResult> {
   const supabase = createClient();
@@ -105,9 +125,6 @@ export async function uploadAccountMedia(
     throw new Error('Not signed in.');
   }
 
-  // Resolve account_id so the path is account-scoped (matches the
-  // bucket's RLS write policy from migration 020/023). User-scoped
-  // paths would be rejected.
   const { data: profile, error: profileErr } = await supabase
     .from('profiles')
     .select('account_id')
@@ -135,20 +152,50 @@ export async function uploadAccountMedia(
 }
 
 /**
- * Delete a previously-uploaded object. Used to GC media that was staged
- * (uploaded) but never sent — a cancelled draft or a failed Meta send —
- * so abandoned attachments don't accumulate in the public bucket. The
- * DELETE is gated by the same account-scoped RLS policy as the upload,
- * so a caller can only remove objects under their own account folder.
- *
- * Best-effort: callers fire-and-forget and swallow errors (a missed
- * delete is a storage nit, not something to surface to the user).
+ * Upload a file to chat/flow media storage and return its public URL.
+ */
+export async function uploadAccountMedia(
+  bucket: string,
+  file: File
+): Promise<UploadAccountMediaResult> {
+  const legacyBucket = assertLegacyBucket(bucket);
+  if (isClientCrmS3MediaEnabled()) {
+    return uploadAccountMediaViaS3(legacyBucket, file);
+  }
+  return uploadAccountMediaViaSupabase(legacyBucket, file);
+}
+
+/**
+ * Delete a previously-uploaded object (staged draft GC).
  */
 export async function deleteAccountMedia(
   bucket: string,
-  path: string
+  path: string,
+  publicUrl?: string
 ): Promise<void> {
+  const legacyBucket = assertLegacyBucket(bucket);
+  if (isClientCrmS3MediaEnabled()) {
+    const cdn = getPublicCrmMediaCdnBase();
+    const fileUrl =
+      publicUrl?.trim() ||
+      (cdn ? `${cdn}/${path.replace(/^\//, '')}` : '');
+    if (!fileUrl) {
+      throw new Error('Could not resolve media URL for delete.');
+    }
+    const res = await fetch('/api/media', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageUrl: fileUrl,
+        bucketType: legacyBucketToCrmType(legacyBucket),
+      }),
+    });
+    const payload = (await res.json()) as { error?: string };
+    if (!res.ok) throw new Error(payload.error || 'Delete failed.');
+    return;
+  }
+
   const supabase = createClient();
-  const { error } = await supabase.storage.from(bucket).remove([path]);
+  const { error } = await supabase.storage.from(legacyBucket).remove([path]);
   if (error) throw new Error(error.message);
 }

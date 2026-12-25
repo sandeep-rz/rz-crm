@@ -2647,6 +2647,9 @@
     "sending": "Sending...",
     "sendLink": "Send reset link"
   },
+  "AuthCallbackRetryPage": {
+    "finishing": "Finishing sign-in..."
+  },
   "ResetPasswordPage": {
     "title": "Choose a new password",
     "desc": "Enter a new password for your account.",

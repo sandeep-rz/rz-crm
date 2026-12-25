@@ -2647,6 +2647,9 @@
     "sending": "Enviando...",
     "sendLink": "Enviar enlace de restablecimiento"
   },
+  "AuthCallbackRetryPage": {
+    "finishing": "Terminando el inicio de sesión..."
+  },
   "ResetPasswordPage": {
     "title": "Elige una nueva contraseña",
     "desc": "Ingresa una nueva contraseña para tu cuenta.",

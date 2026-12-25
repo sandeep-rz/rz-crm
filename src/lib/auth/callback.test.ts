@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_NEXT_PATH,
+  callbackRetryPath,
   isEmailOtpType,
   loginFailurePath,
   parseEmailLink,
   parseSupabaseError,
+  recoveryFailurePath,
   relativeRedirect,
   safeNextPath,
 } from './callback';
@@ -141,6 +143,30 @@ describe('loginFailurePath', () => {
   it('points at /login with the reason the page can explain', () => {
     expect(loginFailurePath('link_expired')).toBe('/login?error=link_expired');
     expect(loginFailurePath('link_invalid')).toBe('/login?error=link_invalid');
+  });
+});
+
+describe('callbackRetryPath', () => {
+  it('keeps the PKCE code and a safe next path', () => {
+    expect(callbackRetryPath('abc', '/reset-password')).toBe(
+      '/auth/callback-retry?code=abc&next=%2Freset-password'
+    );
+  });
+
+  it('drops an off-origin next', () => {
+    expect(callbackRetryPath('abc', 'https://evil.example/')).toBe(
+      `/auth/callback-retry?code=abc&next=${encodeURIComponent(DEFAULT_NEXT_PATH)}`
+    );
+  });
+});
+
+describe('recoveryFailurePath', () => {
+  it('returns reset users to the reset page', () => {
+    expect(recoveryFailurePath('/reset-password')).toBe('/reset-password');
+  });
+
+  it('sends every other flow back to login', () => {
+    expect(recoveryFailurePath('/dashboard')).toBe('/login?error=link_invalid');
   });
 });
 

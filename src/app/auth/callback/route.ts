@@ -19,7 +19,8 @@
 //      `?token_hash=&type=` → verifyOtp (templates using {{ .TokenHash }}).
 //   3. success              → 303 to the validated `next` path
 //                             (/dashboard, /reset-password, /join/<t>).
-//      failure              → 303 to /login?error=link_invalid.
+//      failure              → PKCE codes retry in the browser;
+//                             otherwise /reset-password or /login.
 //
 // The session cookies are written by `@supabase/ssr` through the
 // server client's cookie adapter, so the redirected-to page (and the
@@ -31,9 +32,11 @@
 
 import { createClient } from '@/lib/supabase/server';
 import {
+  callbackRetryPath,
   loginFailurePath,
   parseEmailLink,
   parseSupabaseError,
+  recoveryFailurePath,
   relativeRedirect,
   safeNextPath,
 } from '@/lib/auth/callback';
@@ -73,7 +76,13 @@ export async function GET(request: Request) {
       kind: link.kind,
       message: error.message,
     });
-    return relativeRedirect(loginFailurePath('link_invalid'));
+    // Give the browser one more chance: the same tab that requested
+    // the reset still holds the PKCE verifier even if this handler
+    // could not read it.
+    if (link.kind === 'code') {
+      return relativeRedirect(callbackRetryPath(link.code, next));
+    }
+    return relativeRedirect(recoveryFailurePath(next));
   }
 
   return relativeRedirect(next);

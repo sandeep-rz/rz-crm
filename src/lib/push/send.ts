@@ -43,10 +43,10 @@ async function deactivate(id: string): Promise<void> {
 export async function sendWebPushToSubscriptions(
   subscriptions: StoredSubscription[],
   payload: WebPushPayload
-): Promise<void> {
-  if (!configureVapid() || subscriptions.length === 0) return;
+): Promise<boolean> {
+  if (!configureVapid() || subscriptions.length === 0) return false;
   const body = JSON.stringify(payload);
-  await Promise.allSettled(
+  const results = await Promise.allSettled(
     subscriptions.map(async (subscription) => {
       try {
         await sendNotification(
@@ -57,6 +57,7 @@ export async function sendWebPushToSubscriptions(
           body,
           { TTL: 3600, urgency: 'high', timeout: 10_000 }
         );
+        return true;
       } catch (err) {
         const status =
           err && typeof err === 'object' && 'statusCode' in err
@@ -64,11 +65,15 @@ export async function sendWebPushToSubscriptions(
             : 0;
         if (status === 404 || status === 410) {
           await deactivate(subscription.id);
-          return;
+          return false;
         }
         console.error('[web-push] send failed:', status || err);
+        return false;
       }
     })
+  );
+  return results.some(
+    (result) => result.status === 'fulfilled' && result.value === true
   );
 }
 
@@ -105,6 +110,5 @@ export async function sendWebPushToEndpoint(
     .eq('active', true)
     .maybeSingle();
   if (error || !data) return false;
-  await sendWebPushToSubscriptions([data as StoredSubscription], payload);
-  return true;
+  return sendWebPushToSubscriptions([data as StoredSubscription], payload);
 }

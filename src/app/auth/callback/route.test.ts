@@ -70,7 +70,7 @@ describe('GET /auth/callback', () => {
     }
   });
 
-  it('sends a failed exchange to /login with a reason, not a 404 or a raw error', async () => {
+  it('retries a failed PKCE exchange in the browser instead of dropping the reset', async () => {
     mocks.exchangeCodeForSession.mockResolvedValue({
       error: { message: 'PKCE code verifier not found' },
     });
@@ -78,8 +78,23 @@ describe('GET /auth/callback', () => {
     const res = await GET(request('code=stale&next=%2Freset-password'));
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('/login?error=link_invalid');
+    expect(res.headers.get('location')).toBe(
+      '/auth/callback-retry?code=stale&next=%2Freset-password'
+    );
     expect(console.warn).toHaveBeenCalled();
+  });
+
+  it('sends a failed token-hash recovery to the reset page', async () => {
+    mocks.verifyOtp.mockResolvedValue({
+      error: { message: 'otp expired' },
+    });
+
+    const res = await GET(
+      request('token_hash=th-1&type=recovery&next=%2Freset-password')
+    );
+
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/reset-password');
   });
 
   it('reports a link Supabase already rejected as expired, without touching the client', async () => {

@@ -2647,6 +2647,9 @@
     "sending": "전송 중...",
     "sendLink": "재설정 링크 보내기"
   },
+  "AuthCallbackRetryPage": {
+    "finishing": "로그인을 마치는 중..."
+  },
   "ResetPasswordPage": {
     "title": "새 비밀번호 설정",
     "desc": "계정의 새 비밀번호를 입력하세요.",

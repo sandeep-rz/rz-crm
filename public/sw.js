@@ -51,6 +51,31 @@ function inboxTarget(conversationId) {
     : '/inbox';
 }
 
+function viewedConversationId(client) {
+  try {
+    const url = new URL(client.url);
+    if (url.pathname.replace(/\/+$/, '') !== '/inbox') return null;
+    return url.searchParams.get('c');
+  } catch {
+    return null;
+  }
+}
+
+function shouldShowPushNotification(data, windows) {
+  // Test alerts must appear even while Settings is focused, otherwise
+  // "Send test" looks broken.
+  if (data.tag === 'rz-crm-push-test') return true;
+  const conversationId =
+    typeof data.conversationId === 'string' ? data.conversationId : '';
+  if (!conversationId) return true;
+  // Stay quiet only when this conversation is already on screen.
+  // A focused CRM tab on Dashboard/Settings still needs the banner.
+  return !windows.some(
+    (client) =>
+      client.focused && viewedConversationId(client) === conversationId
+  );
+}
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -72,7 +97,7 @@ self.addEventListener('push', (event) => {
         type: 'window',
         includeUncontrolled: true,
       });
-      if (windows.some((client) => client.focused)) return;
+      if (!shouldShowPushNotification(data, windows)) return;
       await self.registration.showNotification(title, {
         body,
         icon: '/pwa/icon-192.png',

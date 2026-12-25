@@ -2647,6 +2647,9 @@
     "sending": "Enviando...",
     "sendLink": "Enviar link de redefinição"
   },
+  "AuthCallbackRetryPage": {
+    "finishing": "Concluindo o login..."
+  },
   "ResetPasswordPage": {
     "title": "Escolha uma nova senha",
     "desc": "Informe uma nova senha para a sua conta.",

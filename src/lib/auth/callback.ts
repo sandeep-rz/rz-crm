@@ -121,6 +121,27 @@ export function loginFailurePath(reason: CallbackFailure): string {
 }
 
 /**
+ * Browser retry for a PKCE `code` the server could not exchange.
+ * The code verifier lives in the browser that requested the email; a
+ * Route Handler can miss that cookie even when the same browser later
+ * has it. The retry page repeats `exchangeCodeForSession` in the
+ * browser, then continues to `next`.
+ */
+export function callbackRetryPath(code: string, next: string): string {
+  const params = new URLSearchParams();
+  params.set('code', code);
+  params.set('next', safeNextPath(next));
+  return `/auth/callback-retry?${params.toString()}`;
+}
+
+/** After a failed recovery exchange, keep the user on the reset flow. */
+export function recoveryFailurePath(next: string): string {
+  return safeNextPath(next) === '/reset-password'
+    ? '/reset-password'
+    : loginFailurePath('link_invalid');
+}
+
+/**
  * A redirect whose `Location` is a *relative* path.
  *
  * `NextResponse.redirect()` insists on an absolute URL, and building

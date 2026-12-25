@@ -3,12 +3,13 @@
 // ============================================================
 // /reset-password — the form the password-reset email leads to.
 //
-// The emailed link lands on /auth/callback, which exchanges it for a
-// session and 303s here. So on arrival the visitor either has a
-// recovery session (show the form) or doesn't (the link was spent,
-// expired, or opened in a browser without the PKCE verifier cookie —
-// say so, with a way to request a new one). Bouncing to /login with
-// no explanation was the locked-out experience issue #592 describes.
+// The emailed link can land on /auth/callback, which exchanges it for
+// a session and 303s here, or on this page with recovery tokens in
+// the URL hash so the reset can be finished on another device. On
+// arrival the visitor either has a recovery session (show the form)
+// or doesn't (the link was spent or expired — say so, with a way to
+// request a new one). Bouncing to /login with no explanation was the
+// locked-out experience issue #592 describes.
 //
 // Not gated by the middleware on purpose: the "expired" state must be
 // reachable signed-out, and a signed-in visitor must not be redirected
@@ -47,9 +48,25 @@ export default function ResetPasswordPage() {
     let cancelled = false;
     // The callback wrote the session cookies server-side; the browser
     // client reads them here. No user → the link didn't yield a session.
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    const recover = async () => {
+      const { parseRecoveryHash } = await import('@/lib/auth/recovery');
+      const tokens = parseRecoveryHash(window.location.hash);
+      if (tokens) {
+        const { error: sessionError } = await supabase.auth.setSession(tokens);
+        if (!sessionError) {
+          window.history.replaceState(
+            null,
+            '',
+            window.location.pathname + window.location.search
+          );
+        }
+      }
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (!cancelled) setStatus(user ? 'ready' : 'expired');
-    });
+    };
+    void recover();
     return () => {
       cancelled = true;
     };

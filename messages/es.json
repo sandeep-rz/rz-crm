@@ -14,7 +14,7 @@
     "noAccount": "¿No tienes una cuenta?",
     "createAccount": "Crear cuenta",
     "linkExpired": "Ese enlace expiró. Para restablecer la contraseña, usa “¿Olvidaste tu contraseña?” y pide uno nuevo; si estabas confirmando tu correo, regístrate de nuevo.",
-    "linkInvalid": "No se pudo iniciar sesión con ese enlace. Si estabas confirmando tu correo, es posible que ya esté verificado; inicia sesión abajo. Para restablecer la contraseña, pide un enlace nuevo y ábrelo en el mismo navegador desde el que lo solicitaste."
+    "linkInvalid": "No se pudo iniciar sesión con ese enlace. Si estabas confirmando tu correo, es posible que ya esté verificado; inicia sesión abajo. Para restablecer la contraseña, pide un enlace nuevo desde Olvidé mi contraseña."
   },
   "Sidebar": {
     "title": "RZ CRM",
@@ -2638,7 +2638,7 @@
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "Revisa tu correo",
-    "checkEmailDesc": "Enviamos un enlace para restablecer la contraseña a <strong>{email}</strong>. Revisa tu bandeja de entrada.",
+    "checkEmailDesc": "Enviamos un enlace para restablecer la contraseña a <strong>{email}</strong>. Puedes abrirlo en este dispositivo o en otro teléfono u ordenador.",
     "backToSignIn": "Volver a iniciar sesión",
     "title": "Restablecer contraseña",
     "desc": "Ingresa tu correo y te enviaremos un enlace para restablecerla",
@@ -2663,7 +2663,7 @@
     "passwordTooShort": "La contraseña debe tener al menos 6 caracteres",
     "checking": "Comprobando tu enlace...",
     "expiredTitle": "Este enlace ya no es válido",
-    "expiredDesc": "Los enlaces para restablecer la contraseña funcionan una sola vez y expiran pronto. Pide uno nuevo y ábrelo en el mismo navegador desde el que lo solicitaste.",
+    "expiredDesc": "Los enlaces para restablecer la contraseña funcionan una sola vez y expiran pronto. Pide uno nuevo desde Olvidé mi contraseña.",
     "requestNewLink": "Pedir un enlace nuevo",
     "backToSignIn": "Volver a iniciar sesión",
     "successTitle": "Contraseña actualizada",

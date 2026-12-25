@@ -6,6 +6,7 @@ import Script from 'next/script';
 import './globals.css';
 import { ThemeProvider } from '@/hooks/use-theme';
 import { ThemedToaster } from '@/components/themed-toaster';
+import { RecoveryHashHandler } from '@/components/auth/recovery-hash-handler';
 import { PwaRuntime } from '@/components/pwa/pwa-runtime';
 import { PwaInstallPrompt } from '@/components/pwa/install-prompt';
 import {
@@ -124,6 +125,7 @@ export default async function RootLayout({
         <NextIntlClientProvider messages={messages} locale={locale}>
           <ThemeProvider>
             <PwaRuntime />
+            <RecoveryHashHandler />
             {children}
             <PwaInstallPrompt />
             <ThemedToaster />

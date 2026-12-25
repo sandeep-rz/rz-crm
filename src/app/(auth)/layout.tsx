@@ -20,5 +20,9 @@ export const metadata: Metadata = {
 };
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
-  return children;
+  return (
+    <div style={{ paddingBottom: 'var(--pwa-install-offset, 0px)' }}>
+      {children}
+    </div>
+  );
 }

@@ -37,7 +37,10 @@ export const metadata: Metadata = {
 
 export default function JoinLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="bg-background flex min-h-screen items-center justify-center px-4">
+    <div
+      className="bg-background flex min-h-screen items-center justify-center px-4"
+      style={{ paddingBottom: 'var(--pwa-install-offset, 0px)' }}
+    >
       {children}
     </div>
   );

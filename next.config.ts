@@ -56,6 +56,7 @@ const SECURITY_HEADERS = [
       // Supabase REST/realtime and the Facebook Embedded Signup SDK.
       // Credential-bearing Graph calls remain server-side.
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://www.facebook.com https://graph.facebook.com",
+      "worker-src 'self'",
       'frame-src https://www.facebook.com https://web.facebook.com',
       "frame-ancestors 'none'",
       "base-uri 'self'",
@@ -152,6 +153,19 @@ const nextConfig: NextConfig = {
           {
             key: 'Cache-Control',
             value: 'private, no-store',
+          },
+        ],
+      },
+      {
+        source: '/sw.js',
+        headers: [
+          {
+            key: 'Content-Type',
+            value: 'application/javascript; charset=utf-8',
+          },
+          {
+            key: 'Cache-Control',
+            value: 'no-cache, no-store, must-revalidate',
           },
         ],
       },

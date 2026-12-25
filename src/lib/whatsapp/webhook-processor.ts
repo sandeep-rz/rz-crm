@@ -23,6 +23,8 @@ import { runAutomationsForTrigger } from '@/lib/automations/engine';
 import { dispatchInboundToFlows } from '@/lib/flows/engine';
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
+import { notifyInboundMessagePush } from '@/lib/push/notify-inbound-message';
+import type { NotifiableMessage } from '@/lib/notifications/browser-notify';
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
@@ -1061,6 +1063,23 @@ async function processMessage(
       whatsapp_message_id: message.id,
       content_type: contentType,
       text: contentText,
+    })
+  );
+
+  // Device web push for opted-in browsers. Awaited inside `after()` so a
+  // frozen worker cannot drop the alert; failures stay inside the helper.
+  await deliveryStage(supabaseAdmin(), receipt, 'web-push', () =>
+    notifyInboundMessagePush({
+      accountId,
+      conversationId: conversation.id,
+      contact: contactRecord,
+      message: {
+        id: message.id,
+        conversation_id: conversation.id,
+        sender_type: 'customer',
+        content_type: contentType as NotifiableMessage['content_type'],
+        content_text: contentText,
+      },
     })
   );
 }

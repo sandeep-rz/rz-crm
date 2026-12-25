@@ -155,6 +155,22 @@ describe('middleware — every dashboard route requires a session', () => {
   );
 });
 
+it('lets PWA install assets skip the Auth roundtrip', async () => {
+  mockUser = null;
+  for (const path of [
+    '/manifest.webmanifest',
+    '/sw.js',
+    '/offline.html',
+    '/pwa/icon-192.png',
+  ]) {
+    const response = await middleware(
+      new NextRequest(`https://app.test${path}`)
+    );
+    expect(response.status).toBe(200);
+  }
+  expect(authCalls).toBe(0);
+});
+
 it('lets unauthenticated health probes skip the Auth roundtrip', async () => {
   mockUser = null;
   const response = await middleware(

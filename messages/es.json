@@ -2427,6 +2427,26 @@
         "template": "📋 Plantilla"
       }
     },
+    "pushNotifications": {
+      "title": "Notificaciones push",
+      "description": "Recibe un aviso en este dispositivo cuando un cliente envíe un mensaje nuevo, aunque RZ-CRM esté cerrado.",
+      "checking": "Comprobando este dispositivo…",
+      "statusOff": "Desactivadas en este dispositivo.",
+      "statusEnabled": "Activadas en este dispositivo.",
+      "statusDenied": "Las notificaciones están bloqueadas en este dispositivo.",
+      "statusNeedsInstall": "En iPhone, añade RZ-CRM a la pantalla de inicio, abre la app instalada y luego activa las notificaciones.",
+      "statusUnconfigured": "Las notificaciones del dispositivo aún no están disponibles.",
+      "statusError": "No se pudo verificar este dispositivo. Vuelve a conectarte e inténtalo de nuevo.",
+      "unsupported": "Este navegador no admite notificaciones push.",
+      "deniedHint": "Permite las notificaciones de este sitio en el navegador o en los ajustes del dispositivo y vuelve aquí.",
+      "enable": "Activar notificaciones",
+      "disable": "Desactivar",
+      "sendTest": "Enviar prueba",
+      "enableFailed": "No se pudieron activar las notificaciones. Comprueba la conexión e inténtalo de nuevo.",
+      "disableFailed": "No se pudieron desactivar las notificaciones. Vuelve a conectarte e inténtalo de nuevo.",
+      "testQueued": "Prueba enviada. Revisa este dispositivo.",
+      "testFailed": "No se pudo enviar la prueba. Activa las notificaciones e inténtalo de nuevo."
+    },
     "apiKeys": {
       "title": "Claves de API",
       "description": "Las claves autentican la API REST pública (<apiCode>/api/v1</apiCode>) para que construyas tus propias automatizaciones. Envíalas como <headerCode>Authorization: Bearer &lt;key&gt;</headerCode>.",
@@ -2758,6 +2778,20 @@
   },
   "DashboardShell": {
     "loading": "Cargando..."
+  },
+  "PwaRuntime": {
+    "offline": "Estás sin conexión. Vuelve a conectarte para cargar conversaciones, contactos y automatizaciones."
+  },
+  "PwaInstall": {
+    "title": "Instalar RZ-CRM",
+    "iosHint": "En Safari, toca Compartir y luego Añadir a pantalla de inicio.",
+    "iosAction": "Compartir → Añadir a pantalla de inicio",
+    "androidHint": "Añade RZ-CRM a tu pantalla de inicio para un acceso más rápido.",
+    "androidManualHint": "En Chrome, abre el menú y toca Instalar aplicación o Añadir a la pantalla de inicio.",
+    "desktopHint": "Instala RZ-CRM en este ordenador para un acceso más rápido.",
+    "desktopManualHint": "Usa la opción de instalación del navegador para añadir RZ-CRM.",
+    "install": "Instalar",
+    "dismiss": "Cerrar aviso de instalación"
   },
   "TimePicker": {
     "from": "Desde",

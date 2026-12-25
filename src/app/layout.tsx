@@ -6,6 +6,8 @@ import Script from 'next/script';
 import './globals.css';
 import { ThemeProvider } from '@/hooks/use-theme';
 import { ThemedToaster } from '@/components/themed-toaster';
+import { PwaRuntime } from '@/components/pwa/pwa-runtime';
+import { PwaInstallPrompt } from '@/components/pwa/install-prompt';
 import {
   DEFAULT_MODE,
   DEFAULT_THEME,
@@ -31,9 +33,15 @@ export const metadata: Metadata = {
     index: false,
     follow: false,
   },
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'RZ-CRM',
+    statusBarStyle: 'default',
+  },
   icons: {
     icon: [{ url: '/icon', type: 'image/png', sizes: '32x32' }],
-    apple: [{ url: '/apple-icon', sizes: '180x180' }],
+    apple: [{ url: '/pwa/apple-touch-icon.png', sizes: '180x180' }],
   },
   formatDetection: {
     email: false,
@@ -43,7 +51,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#fafbfb',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#145C54',
   colorScheme: 'light dark',
 };
 
@@ -109,10 +120,12 @@ export default async function RootLayout({
           dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }}
         />
       </head>
-      <body className="bg-background text-foreground min-h-full font-sans">
+      <body className="bg-background text-foreground min-h-full pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] font-sans">
         <NextIntlClientProvider messages={messages} locale={locale}>
           <ThemeProvider>
+            <PwaRuntime />
             {children}
+            <PwaInstallPrompt />
             <ThemedToaster />
           </ThemeProvider>
         </NextIntlClientProvider>

@@ -14,6 +14,16 @@ export async function middleware(request: NextRequest) {
   if (request.method === 'GET' && request.nextUrl.pathname === '/api/health') {
     return NextResponse.next({ request });
   }
+  // PWA install assets must load before login and without an Auth roundtrip.
+  if (
+    request.method === 'GET' &&
+    (request.nextUrl.pathname === '/manifest.webmanifest' ||
+      request.nextUrl.pathname === '/sw.js' ||
+      request.nextUrl.pathname === '/offline.html' ||
+      request.nextUrl.pathname.startsWith('/pwa/'))
+  ) {
+    return NextResponse.next({ request });
+  }
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(

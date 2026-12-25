@@ -2427,6 +2427,26 @@
         "template": "📋 Template"
       }
     },
+    "pushNotifications": {
+      "title": "Push notifications",
+      "description": "Get a notification on this device when a customer sends a new message, even if RZ-CRM is closed.",
+      "checking": "Checking this device…",
+      "statusOff": "Off for this device.",
+      "statusEnabled": "On for this device.",
+      "statusDenied": "Notifications are blocked on this device.",
+      "statusNeedsInstall": "On iPhone, add RZ-CRM to the Home Screen, open the installed app, then enable notifications.",
+      "statusUnconfigured": "Device notifications aren’t available yet.",
+      "statusError": "Couldn’t verify this device. Reconnect and try again.",
+      "unsupported": "This browser doesn’t support push notifications.",
+      "deniedHint": "Allow notifications for this site in your browser or device settings, then return here.",
+      "enable": "Enable notifications",
+      "disable": "Turn off",
+      "sendTest": "Send test",
+      "enableFailed": "Couldn’t enable notifications. Check your connection and try again.",
+      "disableFailed": "Couldn’t disable notifications. Reconnect and try again.",
+      "testQueued": "Test sent. Check this device for a notification.",
+      "testFailed": "Couldn’t send the test. Enable notifications and try again."
+    },
     "apiKeys": {
       "title": "API keys",
       "description": "Keys authenticate the public REST API (<apiCode>/api/v1</apiCode>) so you can build your own automations. Send them as <headerCode>Authorization: Bearer &lt;key&gt;</headerCode>.",
@@ -2758,6 +2778,20 @@
   },
   "DashboardShell": {
     "loading": "Loading..."
+  },
+  "PwaRuntime": {
+    "offline": "You’re offline. Reconnect to load conversations, contacts, and automations."
+  },
+  "PwaInstall": {
+    "title": "Install RZ-CRM",
+    "iosHint": "In Safari, tap Share, then Add to Home Screen.",
+    "iosAction": "Share → Add to Home Screen",
+    "androidHint": "Add RZ-CRM to your home screen for quicker access.",
+    "androidManualHint": "In Chrome, open the menu and tap Install app or Add to Home screen.",
+    "desktopHint": "Install RZ-CRM on this computer for quicker access.",
+    "desktopManualHint": "Use your browser’s install option to add RZ-CRM.",
+    "install": "Install",
+    "dismiss": "Dismiss install prompt"
   },
   "TimePicker": {
     "from": "From",

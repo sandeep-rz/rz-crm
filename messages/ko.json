@@ -2427,6 +2427,26 @@
         "template": "📋 템플릿"
       }
     },
+    "pushNotifications": {
+      "title": "푸시 알림",
+      "description": "RZ-CRM이 닫혀 있어도 고객이 새 메시지를 보내면 이 기기에서 알림을 받습니다.",
+      "checking": "이 기기를 확인하는 중…",
+      "statusOff": "이 기기에서 꺼져 있습니다.",
+      "statusEnabled": "이 기기에서 켜져 있습니다.",
+      "statusDenied": "이 기기에서 알림이 차단되어 있습니다.",
+      "statusNeedsInstall": "iPhone에서는 RZ-CRM을 홈 화면에 추가한 뒤 설치된 앱을 열고 알림을 켜세요.",
+      "statusUnconfigured": "기기 알림을 아직 사용할 수 없습니다.",
+      "statusError": "이 기기를 확인하지 못했습니다. 다시 연결한 뒤 시도하세요.",
+      "unsupported": "이 브라우저는 푸시 알림을 지원하지 않습니다.",
+      "deniedHint": "브라우저 또는 기기 설정에서 이 사이트의 알림을 허용한 다음 여기로 돌아오세요.",
+      "enable": "알림 켜기",
+      "disable": "끄기",
+      "sendTest": "테스트 보내기",
+      "enableFailed": "알림을 켜지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.",
+      "disableFailed": "알림을 끄지 못했습니다. 다시 연결한 뒤 시도하세요.",
+      "testQueued": "테스트를 보냈습니다. 이 기기를 확인하세요.",
+      "testFailed": "테스트를 보내지 못했습니다. 알림을 켠 뒤 다시 시도하세요."
+    },
     "apiKeys": {
       "title": "API 키",
       "description": "키는 공개 REST API(<apiCode>/api/v1</apiCode>)를 인증해 직접 자동화를 구축할 수 있게 해줍니다. <headerCode>Authorization: Bearer &lt;key&gt;</headerCode> 형식으로 전송하세요.",
@@ -2758,6 +2778,20 @@
   },
   "DashboardShell": {
     "loading": "불러오는 중..."
+  },
+  "PwaRuntime": {
+    "offline": "오프라인 상태입니다. 대화, 연락처, 자동화를 불러오려면 다시 연결하세요."
+  },
+  "PwaInstall": {
+    "title": "RZ-CRM 설치",
+    "iosHint": "Safari에서 공유를 누른 다음 홈 화면에 추가를 선택하세요.",
+    "iosAction": "공유 → 홈 화면에 추가",
+    "androidHint": "더 빠르게 열려면 RZ-CRM을 홈 화면에 추가하세요.",
+    "androidManualHint": "Chrome에서 메뉴를 연 다음 앱 설치 또는 홈 화면에 추가를 누르세요.",
+    "desktopHint": "더 빠르게 열려면 이 컴퓨터에 RZ-CRM을 설치하세요.",
+    "desktopManualHint": "브라우저의 설치 옵션으로 RZ-CRM을 추가하세요.",
+    "install": "설치",
+    "dismiss": "설치 안내 닫기"
   },
   "TimePicker": {
     "from": "시작",

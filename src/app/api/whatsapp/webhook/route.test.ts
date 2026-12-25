@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   dispatchInboundToFlows: vi.fn(),
   dispatchInboundToAiReply: vi.fn(),
   dispatchWebhookEvent: vi.fn(),
+  notifyInboundMessagePush: vi.fn(),
   state: {
     // Result the message upsert's .select() resolves to. A genuine insert
     // returns the row; a replayed delivery conflicts and returns [].
@@ -347,6 +348,9 @@ vi.mock('@/lib/ai/auto-reply', () => ({
 vi.mock('@/lib/webhooks/deliver', () => ({
   dispatchWebhookEvent: h.dispatchWebhookEvent,
 }));
+vi.mock('@/lib/push/notify-inbound-message', () => ({
+  notifyInboundMessagePush: h.notifyInboundMessagePush,
+}));
 
 import { POST } from './route';
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api';
@@ -484,6 +488,7 @@ beforeEach(() => {
   h.dispatchInboundToFlows.mockResolvedValue({ consumed: false });
   h.dispatchInboundToAiReply.mockResolvedValue(undefined);
   h.dispatchWebhookEvent.mockResolvedValue(undefined);
+  h.notifyInboundMessagePush.mockResolvedValue(undefined);
   h.runAutomationsForTrigger.mockImplementation(() => {
     h.state.automationStarted++;
     return new Promise<void>((resolve) => {
@@ -514,6 +519,7 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     ).toHaveLength(1);
     expect(h.dispatchInboundToFlows).toHaveBeenCalledTimes(1);
     expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1);
+    expect(h.notifyInboundMessagePush).toHaveBeenCalledTimes(1);
   });
 
   it('a replayed delivery is a no-op: no unread bump, no fan-out', async () => {
@@ -533,6 +539,7 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     expect(h.runAutomationsForTrigger).not.toHaveBeenCalled();
     expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled();
     expect(h.dispatchWebhookEvent).not.toHaveBeenCalled();
+    expect(h.notifyInboundMessagePush).not.toHaveBeenCalled();
   });
 });
 

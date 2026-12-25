@@ -14,7 +14,11 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { canEnableWebPush, isIOS } from '@/lib/pwa/platform';
-import { parseVapidPublicKey } from '@/lib/push/subscription';
+import {
+  currentPushSubscription,
+  enablePushOnThisDevice,
+  readVapidPublicKey,
+} from '@/lib/push/device';
 
 type PushState =
   | 'checking'
@@ -26,21 +30,11 @@ type PushState =
   | 'enabled'
   | 'error';
 
-async function currentSubscription(): Promise<PushSubscription | null> {
-  if (!('serviceWorker' in navigator)) return null;
-  const registration = await navigator.serviceWorker.getRegistration('/');
-  return registration?.pushManager
-    ? registration.pushManager.getSubscription()
-    : null;
-}
-
 export function PushNotificationsCard({ className }: { className?: string }) {
   const t = useTranslations('Settings.pushNotifications');
   const [state, setState] = useState<PushState>('checking');
   const [busy, setBusy] = useState(false);
-  const publicKey = parseVapidPublicKey(
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-  );
+  const publicKey = readVapidPublicKey();
 
   const reconcile = useCallback(async () => {
     if (typeof window === 'undefined') return;
@@ -66,7 +60,7 @@ export function PushNotificationsCard({ className }: { className?: string }) {
       return;
     }
     try {
-      const sub = await currentSubscription();
+      const sub = await currentPushSubscription();
       if (sub && Notification.permission === 'granted') {
         const res = await fetch('/api/push/subscription', {
           method: 'POST',
@@ -90,29 +84,17 @@ export function PushNotificationsCard({ className }: { className?: string }) {
     if (!publicKey || !canEnableWebPush()) return;
     setBusy(true);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') {
-        setState(permission === 'denied' ? 'denied' : 'off');
+      const result = await enablePushOnThisDevice(publicKey);
+      if (result === 'enabled') {
+        setState('enabled');
         return;
       }
-      await navigator.serviceWorker.register('/sw.js', {
-        scope: '/',
-        updateViaCache: 'none',
-      });
-      const registration = await navigator.serviceWorker.ready;
-      const sub =
-        (await registration.pushManager.getSubscription()) ||
-        (await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: publicKey,
-        }));
-      const res = await fetch('/api/push/subscription', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sub.toJSON()),
-      });
-      if (!res.ok) throw new Error('save failed');
-      setState('enabled');
+      if (result === 'denied' || result === 'default') {
+        setState(result === 'denied' ? 'denied' : 'off');
+        return;
+      }
+      toast.error(t('enableFailed'));
+      setState('error');
     } catch (err) {
       console.error('[push] enable failed:', err);
       toast.error(t('enableFailed'));
@@ -125,7 +107,7 @@ export function PushNotificationsCard({ className }: { className?: string }) {
   const disable = async () => {
     setBusy(true);
     try {
-      const sub = await currentSubscription();
+      const sub = await currentPushSubscription();
       if (sub) {
         await fetch('/api/push/subscription', {
           method: 'DELETE',
@@ -145,7 +127,7 @@ export function PushNotificationsCard({ className }: { className?: string }) {
   const sendTest = async () => {
     setBusy(true);
     try {
-      const sub = await currentSubscription();
+      const sub = await currentPushSubscription();
       if (!sub) {
         setState('off');
         return;

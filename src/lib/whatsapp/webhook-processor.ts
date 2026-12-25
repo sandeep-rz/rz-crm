@@ -24,7 +24,7 @@ import { dispatchInboundToFlows } from '@/lib/flows/engine';
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 import { notifyInboundMessagePush } from '@/lib/push/notify-inbound-message';
-import type { NotifiableMessage } from '@/lib/notifications/browser-notify';
+import type { NotifiableMessage } from '@/lib/notifications/message-notify';
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,

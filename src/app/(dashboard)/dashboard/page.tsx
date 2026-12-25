@@ -30,6 +30,8 @@ import { ActivityFeed } from '@/components/dashboard/activity-feed';
 
 import { useTranslations } from 'next-intl';
 
+import { NotificationEnableBanner } from '@/components/notifications/notification-enable-banner';
+
 type RangeDays = 7 | 30 | 90;
 
 export default function DashboardPage() {
@@ -113,6 +115,7 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5">
+      <NotificationEnableBanner />
       {/* Header */}
       <div>
         <h1 className="text-foreground text-2xl font-bold">{t('title')}</h1>

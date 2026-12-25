@@ -105,6 +105,16 @@
       "openDeals": "진행 중인 딜 {count}건",
       "noChange": "변동 없음 {suffix}"
     },
+    "notifyBanner": {
+      "title": "메시지 알림 켜기",
+      "description": "RZ-CRM이 백그라운드에 있어도 새 고객 메시지를 받을 수 있도록 이 기기에서 알림을 허용하세요.",
+      "allow": "허용",
+      "cancel": "나중에",
+      "enabled": "이 기기에서 알림이 켜졌습니다.",
+      "enableFailed": "알림을 켜지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.",
+      "denied": "이 사이트에서 알림이 차단되어 있습니다. 브라우저 또는 기기 설정에서 허용한 뒤 새로고침하세요.",
+      "needsInstall": "iPhone에서는 RZ-CRM을 홈 화면에 추가한 뒤 설치된 앱을 열고 알림을 허용하세요."
+    },
     "quickActions": {
       "newContact": "새 연락처",
       "newDeal": "새 딜",
@@ -2402,30 +2412,6 @@
     "security": {
       "title": "로그인 & 보안",
       "description": "비밀번호를 변경하고 기기에서 로그아웃하세요. 계정을 안전하게 유지하는 데 도움이 됩니다."
-    },
-    "browserNotifications": {
-      "title": "브라우저 알림",
-      "description": "다른 페이지를 보고 있어도 새 고객 메시지마다 데스크톱 알림을 받습니다. 이 기기에 저장됩니다.",
-      "toggleLabel": "새 고객 메시지 알림 받기",
-      "toggleDesc": "브라우저 탭에 앱이 열려 있는 동안에만 작동합니다.",
-      "statusGranted": "브라우저에서 허용됨.",
-      "statusDefault": "켜면 브라우저가 알림 권한을 요청합니다.",
-      "statusDenied": "브라우저 설정에서 차단됨",
-      "deniedHint": "브라우저의 사이트 설정(보통 주소창 옆 잠금 아이콘)에서 이 사이트의 알림을 허용한 뒤 페이지를 새로 고치세요.",
-      "unsupported": "이 브라우저는 데스크톱 알림을 지원하지 않습니다.",
-      "sendTest": "테스트 알림 보내기",
-      "testTitle": "테스트 알림",
-      "testBody": "알림이 정상 작동합니다. 새 고객 메시지가 이렇게 표시됩니다.",
-      "permissionDeniedToast": "브라우저가 알림을 차단했습니다",
-      "labels": {
-        "fallbackTitle": "새 메시지",
-        "image": "📷 사진",
-        "audio": "🎤 음성 메시지",
-        "video": "🎬 동영상",
-        "document": "📄 문서",
-        "location": "📍 위치",
-        "template": "📋 템플릿"
-      }
     },
     "pushNotifications": {
       "title": "푸시 알림",

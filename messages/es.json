@@ -105,6 +105,16 @@
       "openDeals": "{count} {count, plural, =1 {negocio abierto} other {negocios abiertos}}",
       "noChange": "Sin cambios {suffix}"
     },
+    "notifyBanner": {
+      "title": "Activa las notificaciones de mensajes",
+      "description": "Permite las notificaciones en este dispositivo para enterarte de los mensajes nuevos de clientes aunque RZ-CRM esté en segundo plano.",
+      "allow": "Permitir",
+      "cancel": "Ahora no",
+      "enabled": "Las notificaciones están activadas en este dispositivo.",
+      "enableFailed": "No se pudieron activar las notificaciones. Comprueba la conexión e inténtalo de nuevo.",
+      "denied": "Las notificaciones están bloqueadas para este sitio. Permítelas en el navegador o en los ajustes del dispositivo y recarga.",
+      "needsInstall": "En iPhone, añade RZ-CRM a la pantalla de inicio, abre la app instalada y luego permite las notificaciones."
+    },
     "quickActions": {
       "newContact": "Nuevo contacto",
       "newDeal": "Nuevo negocio",
@@ -2402,30 +2412,6 @@
     "security": {
       "title": "Acceso y seguridad",
       "description": "Cambia tu contraseña y cierra sesión en tus dispositivos. Esto mantiene tu cuenta segura."
-    },
-    "browserNotifications": {
-      "title": "Notificaciones del navegador",
-      "description": "Recibe una alerta de escritorio por cada nuevo mensaje de cliente, incluso cuando estés en otra página. Se guarda en este dispositivo.",
-      "toggleLabel": "Avisarme de nuevos mensajes de clientes",
-      "toggleDesc": "Solo funciona mientras la app esté abierta en una pestaña del navegador.",
-      "statusGranted": "Permitido por tu navegador.",
-      "statusDefault": "Al activarlo, tu navegador pedirá permiso.",
-      "statusDenied": "Bloqueado en la configuración del navegador",
-      "deniedHint": "Permite las notificaciones de este sitio en la configuración de sitios de tu navegador (normalmente el ícono de candado junto a la barra de direcciones) y luego recarga la página.",
-      "unsupported": "Este navegador no admite notificaciones de escritorio.",
-      "sendTest": "Enviar notificación de prueba",
-      "testTitle": "Notificación de prueba",
-      "testBody": "Las notificaciones funcionan. Los nuevos mensajes de clientes aparecerán así.",
-      "permissionDeniedToast": "Tu navegador bloqueó las notificaciones",
-      "labels": {
-        "fallbackTitle": "Nuevo mensaje",
-        "image": "📷 Foto",
-        "audio": "🎤 Mensaje de voz",
-        "video": "🎬 Video",
-        "document": "📄 Documento",
-        "location": "📍 Ubicación",
-        "template": "📋 Plantilla"
-      }
     },
     "pushNotifications": {
       "title": "Notificaciones push",

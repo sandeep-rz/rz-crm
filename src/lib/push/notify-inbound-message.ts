@@ -2,7 +2,7 @@ import {
   buildNotificationContent,
   pickContactDisplayName,
   type NotifiableMessage,
-} from '@/lib/notifications/browser-notify';
+} from '@/lib/notifications/message-notify';
 import { sendWebPushToAccount } from '@/lib/push/send';
 
 export async function notifyInboundMessagePush(input: {

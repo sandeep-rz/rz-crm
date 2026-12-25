@@ -105,6 +105,16 @@
       "openDeals": "{count} open {count, plural, =1 {deal} other {deals}}",
       "noChange": "No change {suffix}"
     },
+    "notifyBanner": {
+      "title": "Turn on message notifications",
+      "description": "Allow notifications on this device so new customer messages reach you even when RZ-CRM is in the background.",
+      "allow": "Allow",
+      "cancel": "Not now",
+      "enabled": "Notifications are on for this device.",
+      "enableFailed": "Couldn’t enable notifications. Check your connection and try again.",
+      "denied": "Notifications are blocked for this site. Allow them in your browser or device settings, then reload.",
+      "needsInstall": "On iPhone, add RZ-CRM to the Home Screen, open the installed app, then allow notifications."
+    },
     "quickActions": {
       "newContact": "New Contact",
       "newDeal": "New Deal",
@@ -2402,30 +2412,6 @@
     "security": {
       "title": "Login & security",
       "description": "Change your password and sign out of your devices. These keep your account safe."
-    },
-    "browserNotifications": {
-      "title": "Browser notifications",
-      "description": "Get a desktop alert for every new customer message, even while you're on another page. Saved to this device.",
-      "toggleLabel": "Notify me about new customer messages",
-      "toggleDesc": "Works only while the app is open in a browser tab.",
-      "statusGranted": "Allowed by your browser.",
-      "statusDefault": "Turning this on will ask your browser for permission.",
-      "statusDenied": "Blocked in browser settings",
-      "deniedHint": "Allow notifications for this site in your browser's site settings (usually the lock icon next to the address bar), then reload the page.",
-      "unsupported": "This browser doesn't support desktop notifications.",
-      "sendTest": "Send test notification",
-      "testTitle": "Test notification",
-      "testBody": "Notifications are working. New customer messages will show up like this.",
-      "permissionDeniedToast": "Your browser blocked notifications",
-      "labels": {
-        "fallbackTitle": "New message",
-        "image": "📷 Photo",
-        "audio": "🎤 Voice message",
-        "video": "🎬 Video",
-        "document": "📄 Document",
-        "location": "📍 Location",
-        "template": "📋 Template"
-      }
     },
     "pushNotifications": {
       "title": "Push notifications",

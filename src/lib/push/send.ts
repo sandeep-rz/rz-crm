@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import { sendNotification, setVapidDetails } from 'web-push';
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 
 export interface WebPushPayload {
@@ -25,7 +25,7 @@ function vapidConfigured(): boolean {
 
 function configureVapid(): boolean {
   if (!vapidConfigured()) return false;
-  webpush.setVapidDetails(
+  setVapidDetails(
     process.env.VAPID_SUBJECT!,
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
     process.env.VAPID_PRIVATE_KEY!
@@ -49,7 +49,7 @@ export async function sendWebPushToSubscriptions(
   await Promise.allSettled(
     subscriptions.map(async (subscription) => {
       try {
-        await webpush.sendNotification(
+        await sendNotification(
           {
             endpoint: subscription.endpoint,
             keys: { p256dh: subscription.p256dh, auth: subscription.auth },

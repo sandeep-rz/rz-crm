@@ -1,4 +1,4 @@
--- RGCRM Canonical Variable Contract v1. Semantic API identifiers only:
+-- RZ-CRM Canonical Variable Contract v1. Semantic API identifiers only:
 -- resolver_key never encodes a provider's internal schema.
 BEGIN;
 
@@ -135,5 +135,5 @@ ON CONFLICT (variable_key) DO UPDATE SET
  updated_at=timezone('utc',now());
 -- Existing fallback configuration and created_at are deliberately preserved.
 COMMENT ON TABLE public.message_variable_catalog IS
- 'RGCRM Canonical Variable Contract v1. Stable semantic API identifiers independent of provider schemas; adding keys is compatible, renaming/removing/repurposing keys requires migration.';
+ 'RZ-CRM Canonical Variable Contract v1. Stable semantic API identifiers independent of provider schemas; adding keys is compatible, renaming/removing/repurposing keys requires migration.';
 COMMIT;

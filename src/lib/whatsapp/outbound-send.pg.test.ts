@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 const execute = promisify(execFile);
 // Two fixed disposable targets only; the full-schema target must carry a marker.
 // Never use application database credentials or a caller-supplied remote host.
-const fullSchema = process.env.RGCRM_COEXISTENCE_FULL_SCHEMA === '1';
+const fullSchema = process.env.RZ_CRM_COEXISTENCE_FULL_SCHEMA === '1';
 const sql = async (query: string) =>
   (
     await execute(
@@ -43,7 +43,7 @@ const assertDisposable = async () => {
       await sql(
         "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname=current_database()"
       )
-    ).toBe('RGCRM disposable coexistence full schema');
+    ).toBe('RZ-CRM disposable coexistence full schema');
   } else
     expect(await sql('SELECT current_database()')).toBe(
       'rgcrm_coexistence_test'
@@ -76,7 +76,7 @@ const agent = (who = user) =>
   `SET ROLE authenticated; SET request.jwt.claim.sub=${q(who)};`;
 const save = (extra = {}, accountId = account, conversationId = conv) =>
   `SELECT record_whatsapp_outbound(${q(accountId)},${q(conversationId)},${q(JSON.stringify({ ...JSON.parse(payload()), ...extra }))},'Hello')`;
-describe.skipIf(process.env.RGCRM_COEXISTENCE_PG_TEST !== '1' || !fullSchema)(
+describe.skipIf(process.env.RZ_CRM_COEXISTENCE_PG_TEST !== '1' || !fullSchema)(
   'atomic outbound persistence',
   () => {
     beforeEach(async () => {

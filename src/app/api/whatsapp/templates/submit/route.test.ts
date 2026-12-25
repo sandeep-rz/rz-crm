@@ -214,7 +214,7 @@ describe('semantic template lifecycle routes', () => {
     expect(state.writes).toEqual([]);
     expect(mocks.catalog).not.toHaveBeenCalled();
   });
-  it('rejects independent manual mapping of an RGCRM template', async () => {
+  it('rejects independent manual mapping of an RZ-CRM template', async () => {
     state.existing = {
       template_origin: 'rgcrm',
       variable_configuration_status: 'configured',

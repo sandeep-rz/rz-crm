@@ -1,4 +1,4 @@
-# RGCRM semantic messaging — final implementation/audit pass
+# RZ-CRM semantic messaging — final implementation/audit pass
 
 Date: 2026-10-08. Scope: manual Inbox templates, automation templates, and broadcasts. Existing uncommitted work was preserved. No live Meta messages or CRM/PMS database mutations were performed.
 

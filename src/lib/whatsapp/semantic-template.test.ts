@@ -267,7 +267,7 @@ describe('semantic template authoring and compilation', () => {
       )
     ).toThrow('only available');
   });
-  it('retains authoritative RGCRM semantics on sync and rejects changed remote transport', () => {
+  it('retains authoritative RZ-CRM semantics on sync and rejects changed remote transport', () => {
     const compiled = compileSemanticTemplate(
       payload,
       { body_text: 'Hello {{contact.first_name}}' },

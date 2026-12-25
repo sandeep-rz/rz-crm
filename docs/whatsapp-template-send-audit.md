@@ -220,7 +220,7 @@ Sources: [dashboard hook](/Users/mac/Downloads/rz-crm/src/hooks/use-broadcast-se
 - Compiler assigns positions per component and per occurrence.
 - Approval samples are authoring data.
 - Imported positional templates become `needs_mapping`; manual mappings supply meaning.
-- RGCRM-authored mappings derive from semantic content.
+- RZ-CRM-authored mappings derive from semantic content.
 - Creation components and send components serve different APIs and are not duplicate send builders.
 
 Sources: [editor](/Users/mac/Downloads/rz-crm/src/components/settings/semantic-template-editor.tsx), [compiler/import reconciliation](/Users/mac/Downloads/rz-crm/src/lib/whatsapp/semantic-template.ts).

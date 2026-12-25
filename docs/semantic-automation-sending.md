@@ -127,13 +127,13 @@ Logs for this run are under `/tmp/rgcrm-step5b-focused-final.log`, `/tmp/rgcrm-s
 
 ## 18. Real DEV dry-run
 
-Ran `RGCRM_SEMANTIC_AUTOMATION_DEV_TEST=1 ... vitest run src/lib/automations/semantic-template.live.test.ts`.
+Ran `RZ_CRM_SEMANTIC_AUTOMATION_DEV_TEST=1 ... vitest run src/lib/automations/semantic-template.live.test.ts`.
 
-The test selected a real DEV-connected workspace, real connected reservation/contact, and approved configured text-only RGCRM template. It exercised the actual engine step branch and real Step 5A/Step 4/PMS resolution. Credential/conversation creation and the sender boundary are mocked; the fetch guard permits only CRM reads and the DEV PMS bulk-resolution endpoint. It cannot send Meta requests or write CRM data.
+The test selected a real DEV-connected workspace, real connected reservation/contact, and approved configured text-only RZ-CRM template. It exercised the actual engine step branch and real Step 5A/Step 4/PMS resolution. Credential/conversation creation and the sender boundary are mocked; the fetch guard permits only CRM reads and the DEV PMS bulk-resolution endpoint. It cannot send Meta requests or write CRM data.
 
 **Blocked before payload assembly/send:** `variable_missing`, canonical key **`property.staff_details`**, `retryable=false`. This is a source-data prerequisite failure, not a successful end-to-end compatibility test. No fallback was inserted.
 
-A separate read-only inventory confirmed exactly one approved configured RGCRM template in DEV-connected workspaces: `booking_confirmat`, `en_US`, no media header, requiring `contact.first_name`, `listing.name`, check-in/check-out dates, and `property.staff_details`. No suitable alternative approved template was available. Data was not changed to force the test to pass.
+A separate read-only inventory confirmed exactly one approved configured RZ-CRM template in DEV-connected workspaces: `booking_confirmat`, `en_US`, no media header, requiring `contact.first_name`, `listing.name`, check-in/check-out dates, and `property.staff_details`. No suitable alternative approved template was available. Data was not changed to force the test to pass.
 
 ## 19. Real DEV send
 

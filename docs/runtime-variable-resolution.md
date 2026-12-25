@@ -177,7 +177,7 @@ and canonical reservation, and refuses any PMS host except
 `dev-api.rukiyezara.com`. It issues no database writes or message sends. Run with:
 
 ```sh
-RGCRM_RUNTIME_DEV_TEST=1 npm test -- src/lib/message-variables/runtime-resolver.live.test.ts
+RZ_CRM_RUNTIME_DEV_TEST=1 npm test -- src/lib/message-variables/runtime-resolver.live.test.ts
 ```
 
 The corrected-contract request derived `pms_bookings` → `pms_booking`, resolved

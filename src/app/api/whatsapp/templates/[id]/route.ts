@@ -148,7 +148,7 @@ export async function PATCH(
     try {
       if (!payload.semantic_content)
         throw new Error(
-          'semantic_content is required for RGCRM template authoring.'
+          'semantic_content is required for RZ-CRM template authoring.'
         );
       const compiled = compileSemanticTemplate(
         payload,

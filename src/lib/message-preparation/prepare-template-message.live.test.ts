@@ -7,7 +7,7 @@ import { TemplatePreparationError } from './errors';
 vi.mock('server-only', () => ({}));
 
 /** Explicit DEV-only, read-only preparation. Never print prepared values or send a message. */
-it.skipIf(process.env.RGCRM_TEMPLATE_PREPARATION_DEV_TEST !== '1')(
+it.skipIf(process.env.RZ_CRM_TEMPLATE_PREPARATION_DEV_TEST !== '1')(
   'prepares a real approved semantic template and reservation without sending',
   async () => {
     const previousMode = process.env.NODE_ENV;
@@ -78,7 +78,7 @@ it.skipIf(process.env.RGCRM_TEMPLATE_PREPARATION_DEV_TEST !== '1')(
       );
       expect(
         selected,
-        'A real approved, configured RGCRM semantic template is required; the dry-run creates no fixtures in DEV.'
+        'A real approved, configured RZ-CRM semantic template is required; the dry-run creates no fixtures in DEV.'
       ).toBeDefined();
       const properties = await db
         .from('pms_properties')

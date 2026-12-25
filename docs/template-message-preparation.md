@@ -9,7 +9,7 @@ workspace ID. Step 5B will own delivery orchestration.
 
 - `message_templates` already stores `account_id`, `whatsapp_config_id`, Meta
   identity/status, semantic content, occurrence mapping, and configuration status.
-  Migration 70 defines RGCRM semantic authoring versus explicitly mapped Meta imports.
+  Migration 70 defines RZ-CRM semantic authoring versus explicitly mapped Meta imports.
 - `semantic-template.ts` is the existing Step 3 compiler. It assigns positions per
   component, including one URL suffix slot per zero-based button index. The same
   canonical key may appear at several positions. Its `positionalSlots` and
@@ -77,7 +77,7 @@ indexes, and one entry per transport slot. Body/header transport variables must
 be contiguous; URL variables must be a single `{{1}}` suffix. Duplicate slots,
 missing/extra slots, malformed tokens and semantic/transport drift fail before
 runtime resolution. Restoring semantic keys through the mapping must match the
-stored semantic content exactly. RGCRM occurrence numbering must also match
+stored semantic content exactly. RZ-CRM occurrence numbering must also match
 compiler encounter order. Configured Meta imports may reuse one positional slot
 several times in their transport text; their explicitly mapped semantic content
 must still match. No positional meaning is inferred.
@@ -127,16 +127,16 @@ compiler-generated template produces exactly four ordered text parameters:
 The opt-in real DEV test can be run with:
 
 ```sh
-RGCRM_TEMPLATE_PREPARATION_DEV_TEST=1 npm test -- src/lib/message-preparation/prepare-template-message.live.test.ts
+RZ_CRM_TEMPLATE_PREPARATION_DEV_TEST=1 npm test -- src/lib/message-preparation/prepare-template-message.live.test.ts
 ```
 
-It selects an existing connected DEV integration, approved configured RGCRM
+It selects an existing connected DEV integration, approved configured RZ-CRM
 semantic template, and canonical reservation. A transport guard permits only CRM
 GETs and the DEV PMS bulk resolver POST, rejecting all other HTTP requests.
 Only canonical keys, component/index/count/type information is printed.
 
 On 2026-10-07 the live attempt stopped because the selected workspace had no
-approved configured RGCRM semantic template with variables. No fixture was
+approved configured RZ-CRM semantic template with variables. No fixture was
 created, approval status changed, PMS resolver called, or message sent. This is a
 missing test prerequisite, not the old batch-helper deployment gap: the Step 4
 live resolver passed after that helper was applied. Real template preparation
@@ -200,7 +200,7 @@ The PMS scheduler stores canonical `pms_reservations.id` in
 `automation_trigger_jobs.pms_reservation_id` after property-filter matching.
 The worker maps it to `job.reservationId`, loads account-scoped reservation
 context, and dispatches `context.reservation.reservation_id`. Step 5B can pass
-that exact RGCRM ID, the automation's account ID, and the action's `template_id`
+that exact RZ-CRM ID, the automation's account ID, and the action's `template_id`
 to preparation. It must not use `external_reservation_id`, trigger property IDs,
 or caller-supplied PMS source identifiers. Property filters remain independent.
 

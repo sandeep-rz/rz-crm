@@ -5,7 +5,7 @@ vi.mock('server-only', () => ({}));
 import { resolveRuntimeVariables } from './runtime-resolver';
 
 /** Explicit opt-in, DEV host only, read-only. Never print resolved sensitive values. */
-it.skipIf(process.env.RGCRM_RUNTIME_DEV_TEST !== '1')(
+it.skipIf(process.env.RZ_CRM_RUNTIME_DEV_TEST !== '1')(
   'resolves a canonical connected DEV reservation through the real RZ PMS boundary',
   async () => {
     // Next deliberately skips .env.local under NODE_ENV=test. Load the DEV

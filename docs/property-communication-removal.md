@@ -1,6 +1,6 @@
 # Retired property communication data
 
-RGCRM no longer owns, edits, or persists PMS hospitality instructions. The
+RZ-CRM no longer owns, edits, or persists PMS hospitality instructions. The
 settings panel and `/api/properties/[id]/communication-settings` endpoint are
 removed. Message property context retains only the canonical CRM mapping's ID
 and name; contacts, reservations, PMS property mappings, timezones, initial sync,

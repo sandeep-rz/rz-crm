@@ -719,7 +719,7 @@ export function WhatsAppEmbeddedSignup({
         )}
       >
         <p className="text-muted-foreground text-xs leading-relaxed">
-          You pay Meta directly for WhatsApp usage. RGCRM SaaS charges are
+          You pay Meta directly for WhatsApp usage. RZ-CRM SaaS charges are
           separate. Signup does not confirm payment readiness. Configure your
           payment method in{' '}
           <a

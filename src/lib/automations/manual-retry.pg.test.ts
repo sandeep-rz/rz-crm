@@ -30,7 +30,7 @@ const foreign = '77777777-7777-4777-8777-777777777777';
 const version = '2026-10-07T00:00:00Z';
 const retry = (who = account) =>
   sql(`SELECT public.retry_pms_automation_execution('${log}','${who}');`);
-describe.skipIf(process.env.RGCRM_MANUAL_RETRY_PG_TEST !== '1')(
+describe.skipIf(process.env.RZ_CRM_MANUAL_RETRY_PG_TEST !== '1')(
   'actual PostgreSQL manual retry and execution history',
   () => {
     beforeEach(async () => {

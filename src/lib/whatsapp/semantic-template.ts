@@ -368,11 +368,11 @@ export function reconcileTemplateSemantics(
   if (existing?.template_origin === 'rgcrm') {
     if (!unchanged)
       throw new Error(
-        'Meta content differs from authoritative RGCRM semantic content. Edit/resubmit this template in RGCRM.'
+        'Meta content differs from authoritative RZ-CRM semantic content. Edit/resubmit this template in RZ-CRM.'
       );
     if (!existing.semantic_content)
       throw new Error(
-        'RGCRM template is missing authoritative semantic content.'
+        'RZ-CRM template is missing authoritative semantic content.'
       );
     return {
       template_origin: 'rgcrm',

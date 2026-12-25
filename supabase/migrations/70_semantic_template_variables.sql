@@ -11,6 +11,6 @@ ALTER TABLE public.message_templates
   ADD CONSTRAINT message_templates_semantic_content_object CHECK (semantic_content IS NULL OR jsonb_typeof(semantic_content)='object'),
   ADD CONSTRAINT message_templates_semantic_mapping_array CHECK (jsonb_typeof(semantic_variable_mapping)='array'),
   ADD CONSTRAINT message_templates_variable_configuration_status_check CHECK (variable_configuration_status IN ('configured','needs_mapping'));
-COMMENT ON COLUMN public.message_templates.semantic_content IS 'Canonical RGCRM token content. Labels are dynamically read from message_variable_catalog, never durable identity.';
+COMMENT ON COLUMN public.message_templates.semantic_content IS 'Canonical RZ-CRM token content. Labels are dynamically read from message_variable_catalog, never durable identity.';
 COMMENT ON COLUMN public.message_templates.semantic_variable_mapping IS 'Component-scoped position/occurrence to canonical variable_key and approval sample. Independent of Meta approval status.';
 COMMIT;

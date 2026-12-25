@@ -157,7 +157,7 @@ export function validatePreparationMapping(
         }
       );
       if (restored !== content) throw invalid();
-      // RGCRM compiler assigns a new slot to every occurrence, in encounter order.
+      // RZ-CRM compiler assigns a new slot to every occurrence, in encounter order.
       if (template.template_origin === 'rgcrm') {
         const indices = [...transport.matchAll(/\{\{(\d+)\}\}/g)].map((m) =>
           Number(m[1])

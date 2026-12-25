@@ -33,7 +33,7 @@ The response still waits for Meta acceptance and persistence. Existing shared qu
 
 ### Inbox confirmation follow-up — 27 October 2026
 
-The owner clarified that the delay is the RGCRM bubble remaining on **sending**. The browser already awaits the send response before showing **sent**; that wait includes server authentication, Meta acceptance and database persistence. Realtime is not required to stop the indicator after a successful HTTP response.
+The owner clarified that the delay is the RZ-CRM bubble remaining on **sending**. The browser already awaits the send response before showing **sent**; that wait includes server authentication, Meta acceptance and database persistence. Realtime is not required to stop the indicator after a successful HTTP response.
 
 The UI now binds the exact pending bubble to the returned database and WhatsApp message IDs. HTTP-first and Realtime-first arrivals converge to one bubble while preserving delivered/read/terminal failed status. Unrelated incoming messages no longer remove every pending send, and repeated identical outgoing texts are not matched by text. Pending message IDs use UUIDs to avoid collisions between sends within the same millisecond. Confirmed Meta acceptance survives a persistence error; attachment cleanup is restricted to definite client rejections rather than ambiguous transport/server failures.
 

@@ -1,7 +1,7 @@
 export type MessageVariableDataType =
   'text' | 'phone' | 'email' | 'date' | 'time' | 'number' | 'currency' | 'url';
 
-/** RGCRM Canonical Variable Contract v1: keys are stable API identifiers. */
+/** RZ-CRM Canonical Variable Contract v1: keys are stable API identifiers. */
 export const MESSAGE_VARIABLE_CATEGORIES = [
   'contact',
   'reservation',

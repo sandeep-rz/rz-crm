@@ -85,7 +85,7 @@ const db = {
   },
 } as unknown as SupabaseClient;
 
-describe.skipIf(process.env.RGCRM_BROADCAST_PG_TEST !== '1')(
+describe.skipIf(process.env.RZ_CRM_BROADCAST_PG_TEST !== '1')(
   'PostgreSQL broadcast recipient fencing',
   () => {
     beforeAll(async () => {

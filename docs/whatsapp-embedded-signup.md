@@ -1,4 +1,4 @@
-# RGCRM WhatsApp Embedded Signup implementation report
+# RZ-CRM WhatsApp Embedded Signup implementation report
 
 For the current dual-mode v4 implementation, new Login Configuration ID, Coexistence synchronization and release checklist, see [WhatsApp Coexistence](./whatsapp-coexistence.md). The sections below preserve the earlier standard-signup and recovery audit history.
 
@@ -6,7 +6,7 @@ Implemented and corrected 2026-10-08. Reconnect and interruption recovery were r
 
 ## WABA concurrency and lease review: exact changes
 
-Multiple phone connections may share one WABA **within the same RGCRM workspace**. There is no unique WABA constraint on `whatsapp_config`. [Meta's phone-number collection API](https://www.postman.com/meta/whatsapp-business-platform/request/e9ady51/get-phone-numbers) lists the numbers belonging to a WABA. Cross-workspace WABA/phone ownership protection remains unchanged.
+Multiple phone connections may share one WABA **within the same RZ-CRM workspace**. There is no unique WABA constraint on `whatsapp_config`. [Meta's phone-number collection API](https://www.postman.com/meta/whatsapp-business-platform/request/e9ady51/get-phone-numbers) lists the numbers belonging to a WABA. Cross-workspace WABA/phone ownership protection remains unchanged.
 
 This review changed exactly eight files:
 
@@ -58,7 +58,7 @@ Migration 73 is preserved. Apply 74 after 73 and deploy the corrected handler to
 
 ## Existing architecture and reuse
 
-This checkout is the customized WACRM/RGCRM Next.js 16 application, despite the supplied generic Rukiye Zara monorepo instructions. Settings is implemented in `src/components/settings/whatsapp-config.tsx`, with manual wizard/cards in `whatsapp-setup-ui.tsx`. Connections are one-to-many workspace children in `whatsapp_config`; `phone_number_id` is globally unique. Existing RLS permits settings writes to account admins/owners.
+This checkout is the customized WACRM/RZ-CRM Next.js 16 application, despite the supplied generic Rukiye Zara monorepo instructions. Settings is implemented in `src/components/settings/whatsapp-config.tsx`, with manual wizard/cards in `whatsapp-setup-ui.tsx`. Connections are one-to-many workspace children in `whatsapp_config`; `phone_number_id` is globally unique. Existing RLS permits settings writes to account admins/owners.
 
 `requireRole('admin')` resolves the authenticated user, active profile account and role. Token encryption reuses the existing AES-256-GCM implementation. WABA number listing, subscription and subscribed-app discovery reuse `meta-api.ts`; optional abort signals were added without changing existing callers. The existing Graph API version remains v21.0; Embedded Signup v4 is selected by the Login for Business configuration, independently of Graph API version.
 
@@ -128,15 +128,15 @@ Verify in the actual Meta dashboard before rollout:
 2. TechConfig is genuinely a Facebook Login for Business **Embedded Signup v4** configuration for WhatsApp Cloud API, issuing a business integration system-user token with `whatsapp_business_management` and `whatsapp_business_messaging`, and the intended customer asset access/token lifetime.
 3. The exact production HTTPS host is configured in App Domains and the applicable Facebook Login for Business allowed SDK/login/OAuth settings. Privacy policy, terms and data-deletion settings satisfy Meta's app requirements.
 4. Verify the supplied v4 configuration returns the FINISH session payload with WABA/phone IDs plus the SDK code callback. This combination has not been verified live. Supported completion is the standard Cloud API FINISH flow; coexistence/history-sync and WABA-only flows are not enabled by this implementation and must not be selected in TechConfig without separate support and testing.
-5. The existing app webhook points to `https://<RGCRM-host>/api/whatsapp/webhook`, is verified, and subscribes to required messages/status fields. Its app secret matches the onboarding app.
-6. Customer-direct payment setup is enabled in the intended onboarding arrangement. Do not attach RGCRM credit or select a partner-funded billing configuration.
+5. The existing app webhook points to `https://<RZ-CRM-host>/api/whatsapp/webhook`, is verified, and subscribes to required messages/status fields. Its app secret matches the onboarding app.
+6. Customer-direct payment setup is enabled in the intended onboarding arrangement. Do not attach RZ-CRM credit or select a partner-funded billing configuration.
 7. Hosting permits up to 120 seconds for this route. Outbound Meta operations are bounded; interactive popup waiting has no client deadline; inspect platform timeout settings separately.
 
 Meta’s public implementation, v4 and FedCM documentation were retrieved on 9 October 2026. This verifies the documented launch format, not this app’s private configuration, provider approval, billing eligibility or live signup success. Review [Meta Embedded Signup](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/), [Tech Provider onboarding](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider), and [Meta's official API collection](https://www.postman.com/meta/whatsapp-business-platform/collection/du6gzjv/embedded-signup) during the live gate.
 
 ## Customer billing
 
-RGCRM performs no credit-line sharing, credit attachment, payment-method configuration, usage charging or SaaS billing mutation. UI explicitly tells customers that Meta usage is billed directly and SaaS charges are separate. It links to WhatsApp Manager and asks them to select the WABA and configure Payment settings. Stored billing status is always `not_verified`; successful onboarding never sets billing ready. Whether the live TechConfig/customer arrangement actually bills directly must be checked in Meta; code alone cannot establish that.
+RZ-CRM performs no credit-line sharing, credit attachment, payment-method configuration, usage charging or SaaS billing mutation. UI explicitly tells customers that Meta usage is billed directly and SaaS charges are separate. It links to WhatsApp Manager and asks them to select the WABA and configure Payment settings. Stored billing status is always `not_verified`; successful onboarding never sets billing ready. Whether the live TechConfig/customer arrangement actually bills directly must be checked in Meta; code alone cannot establish that.
 
 ## Tests and evidence
 
@@ -171,7 +171,7 @@ For the current SQL checks, create a **fresh disposable local database** and run
 8. In the original workspace, attempt ordinary signup for the existing number; expect protection. Open Manage → Reconnect WhatsApp and explicitly authorize the same number; expect credential refresh of the same row. Selecting a different number/WABA during reconnect must fail.
 9. Use controlled DEV API mocking/proxy failures to reject subscription/registration after reservation on an existing working connection. Confirm its full live row, token and verification timestamps are unchanged. Recover saved setup and verify completion. Simulate subscription and registration success followed by DB finalization failure; recover without another code exchange and confirm no repeated subscription/registration POST. Repeat after restarting the process and after reloading the page. Test an already CONNECTED phone and verify `/register` is skipped; for a pending number verify encrypted PIN persistence before registration and the final CONNECTED check. Never deliberately disrupt a live customer number.
 10. Block Facebook popups/SDK once, close the popup once, and try incomplete setup/missing assets. Leave interactive signup open longer than two minutes, then complete it. Confirm actionable network failure/cancellation messages and explicit cancellation and ability to start again. Refresh/switch workspace mid-flow; completion must stay bound to the original authorized user/account and must not display stale state in another workspace.
-11. Open the customer's selected WABA in WhatsApp Manager → Payment settings. Verify/add the **customer's** payment method and confirm the intended Meta payer in Meta itself. RGCRM must continue to show payment readiness as unverified; verify no RGCRM credit line was shared/attached.
+11. Open the customer's selected WABA in WhatsApp Manager → Payment settings. Verify/add the **customer's** payment method and confirm the intended Meta payer in Meta itself. RZ-CRM must continue to show payment readiness as unverified; verify no RZ-CRM credit line was shared/attached.
 12. Recheck the preserved manual connection, advanced manual add/save, explicit verification, primary selection, existing disconnect/delete behavior and inbound routing. Confirm routine Settings loads perform only local config reads. Record Meta app/config ID, safe connection IDs, timestamps and outcomes; never record tokens/codes/secrets.
 
 Do not describe the integration as live production-verified until this gate passes.
@@ -207,7 +207,7 @@ Files changed for the saved-setup review (earlier signup work remains intact):
 
 ## Popup launch investigation — 9 October 2026
 
-**Confirmed frontend defect:** the old loader treated the outer `sdk.js` script’s `onload` plus existence of `window.FB` as readiness. Meta’s public bootstrap script creates a buffering `FB` object (`__buffer`) and loads a second bundle. The full bundle later replaces `window.FB`. RGCRM could therefore call the stub’s `init`, resolve/cache that stub and save it in `prepared.fb`. Continue then called the stale object’s buffered `login`, never the full SDK’s login method. Its queue might already have been replayed, or be replayed asynchronously outside the original user interaction. This explains a successful backend session and a waiting UI without a popup. A focused regression reproduces this sequence and asserts the corrected behavior.
+**Confirmed frontend defect:** the old loader treated the outer `sdk.js` script’s `onload` plus existence of `window.FB` as readiness. Meta’s public bootstrap script creates a buffering `FB` object (`__buffer`) and loads a second bundle. The full bundle later replaces `window.FB`. RZ-CRM could therefore call the stub’s `init`, resolve/cache that stub and save it in `prepared.fb`. Continue then called the stale object’s buffered `login`, never the full SDK’s login method. Its queue might already have been replayed, or be replayed asynchronously outside the original user interaction. This explains a successful backend session and a waiting UI without a popup. A focused regression reproduces this sequence and asserts the corrected behavior.
 
 Sources inspected directly: [Meta bootstrap SDK](https://connect.facebook.net/en_US/sdk.js), [full SDK bundle](https://connect.facebook.net/en_US/bundle/sdk.js/), [Embedded Signup implementation](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation/), [v4](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/version-4/), and [Facebook Login FedCM](https://developers.facebook.com/documentation/facebook-login/web/fedcm/).
 

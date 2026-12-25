@@ -902,7 +902,10 @@ describe('incremental guest recovery', () => {
         nextCursor: null,
       });
     canonical.listGuests = listGuests;
-    const applyGuestDelta = vi.fn(async () => 'updated' as const);
+    const applyGuestDelta = vi.fn(async () => ({
+      outcome: 'updated' as const,
+      reservationIds: [] as string[],
+    }));
     const deps = {
       ...workerDependencies(state, new MemoryReservationStore(), canonical),
       applyGuestDelta,

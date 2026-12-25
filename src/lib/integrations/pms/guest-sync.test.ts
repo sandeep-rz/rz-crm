@@ -8,6 +8,8 @@ import {
   resolveVerifiedPmsGuestConflict,
   type GuestSyncContext,
   type GuestSyncStore,
+  type GuestBootstrapResult,
+  type LinkedGuestReservation,
 } from './guest-sync';
 
 const ctx: GuestSyncContext = {
@@ -66,10 +68,14 @@ function harness(reservation: PmsReservation = fixture()) {
     externalId: 'reservation-1',
     sourceType: 'pms_reservations',
   }));
-  const findAnchorReservation = vi.fn(async () => null);
-  const bootstrapGuestContact = vi.fn(async () => ({
-    outcome: 'no_reservations' as const,
-  }));
+  const findAnchorReservation = vi.fn(
+    async (): Promise<LinkedGuestReservation | null> => null
+  );
+  const bootstrapGuestContact = vi.fn(
+    async (): Promise<GuestBootstrapResult> => ({
+      outcome: 'no_reservations',
+    })
+  );
   const updateMappedContact = vi.fn(async () => true);
   const store: GuestSyncStore = {
     findLinkedReservation,

@@ -131,7 +131,7 @@ it.each([true, false])(
     h.connections = [];
     await act(() => root.render(<WhatsAppConfig />));
     await click('Connect');
-    await click('Manual connection');
+    await click('Connect with API credentials');
     await act(() => {
       (h.wizard.setPhoneNumberId as (v: string) => void)('123');
       (h.wizard.setWabaId as (v: string) => void)('456');

@@ -14,6 +14,11 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { WhatsAppEmbeddedSignup } from './whatsapp-embedded-signup';
+import {
+  WhatsAppOnboardingModal,
+  type OnboardingWizardPhase,
+} from './whatsapp-onboarding-modal';
+import type { SignupMode } from '@/lib/whatsapp/embedded-signup-context';
 import { useWhatsAppCapability } from '@/hooks/use-whatsapp-capability';
 import { useAuth } from '@/hooks/use-auth';
 import { useTranslations } from 'next-intl';
@@ -149,6 +154,10 @@ export function WhatsAppConfig() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [onboardingPhase, setOnboardingPhase] =
+    useState<OnboardingWizardPhase>('idle');
+  const [onboardingMessage, setOnboardingMessage] = useState('');
+  const [onboardingMode, setOnboardingMode] = useState<SignupMode>('coexistence');
   const [webhookCopied, setWebhookCopied] = useState(false);
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('unknown');
@@ -712,10 +721,23 @@ export function WhatsAppConfig() {
         </Alert>
       )}
       {shared.status === 'error' ? null : connections.length === 0 ? (
-        <WhatsAppEmptyState
-          canConnect={canEditSettings}
-          onConnect={() => setAddOpen(true)}
-        />
+        <>
+          <WhatsAppEmptyState
+            canConnect={canEditSettings}
+            onConnect={() => setAddOpen(true)}
+          />
+          {canEditSettings && (
+            <p className="text-muted-foreground mx-auto mt-4 max-w-2xl text-center text-xs">
+              <button
+                type="button"
+                className="text-primary font-medium underline underline-offset-4"
+                onClick={handleAddConnection}
+              >
+                Connect with API credentials
+              </button>
+            </p>
+          )}
+        </>
       ) : (
         <div className="mb-8 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -744,24 +766,27 @@ export function WhatsAppConfig() {
       )}
 
       {canEditSettings && connections.length === 0 && (
-        <Dialog open={addOpen} onOpenChange={setAddOpen}>
-          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader className="pr-8">
-              <DialogTitle>Add WhatsApp connection</DialogTitle>
-              <DialogDescription>
-                Connect a number to your shared inbox.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-3">
-              <WhatsAppEmbeddedSignup
-                key={`${user?.id}:${accountId}`}
-                prominent={false}
-                onManualSetup={handleAddConnection}
-                onChanged={signupChanged}
-              />
-            </div>
-          </DialogContent>
-        </Dialog>
+        <WhatsAppOnboardingModal
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          phase={onboardingPhase}
+          mode={onboardingMode}
+          statusMessage={onboardingMessage}
+          busy={['preparing', 'signup', 'unconfirmed', 'saving'].includes(
+            onboardingPhase
+          )}
+        >
+          <WhatsAppEmbeddedSignup
+            key={`${user?.id}:${accountId}`}
+            layout="wizard"
+            showManualSetup={false}
+            prominent={false}
+            onPhaseChange={setOnboardingPhase}
+            onStatusMessage={setOnboardingMessage}
+            onModeChange={setOnboardingMode}
+            onChanged={signupChanged}
+          />
+        </WhatsAppOnboardingModal>
       )}
 
       <WhatsAppSetupWizard

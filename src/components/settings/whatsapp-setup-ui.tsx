@@ -66,8 +66,7 @@ export function WhatsAppEmptyState({
           </Button>
         )}
         <p className="text-muted-foreground mt-4 text-xs">
-          Continue with Facebook to connect securely. Manual setup is available
-          under Advanced.
+          Continue with Facebook to connect securely.
         </p>
       </CardContent>
     </Card>

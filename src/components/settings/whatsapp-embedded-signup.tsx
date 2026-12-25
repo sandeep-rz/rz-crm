@@ -130,22 +130,38 @@ async function api(body: object) {
   return data;
 }
 
+export type EmbeddedSignupPhase =
+  | 'idle'
+  | 'preparing'
+  | 'ready'
+  | 'signup'
+  | 'unconfirmed'
+  | 'saving';
+
 export function WhatsAppEmbeddedSignup({
   reconnectId,
   initialMode = 'coexistence',
   prominent = false,
+  layout = 'card',
+  showManualSetup = true,
   onManualSetup,
+  onPhaseChange,
+  onStatusMessage,
+  onModeChange,
   onChanged,
 }: {
   reconnectId?: string;
   initialMode?: SignupMode;
   prominent?: boolean;
+  layout?: 'card' | 'wizard';
+  showManualSetup?: boolean;
   onManualSetup?: () => void;
+  onPhaseChange?: (phase: EmbeddedSignupPhase) => void;
+  onStatusMessage?: (message: string) => void;
+  onModeChange?: (mode: SignupMode) => void;
   onChanged: () => Promise<unknown>;
 }) {
-  const [phase, setPhase] = useState<
-    'idle' | 'preparing' | 'ready' | 'signup' | 'unconfirmed' | 'saving'
-  >('idle');
+  const [phase, setPhase] = useState<EmbeddedSignupPhase>('idle');
   const [message, setMessage] = useState('');
   const [mode, setMode] = useState<SignupMode>(initialMode);
   const preparationGeneration = useRef(0);
@@ -175,6 +191,15 @@ export function WhatsAppEmbeddedSignup({
     ).catch(() => {});
   };
   const alive = useRef(true);
+  useEffect(() => {
+    onPhaseChange?.(phase);
+  }, [phase, onPhaseChange]);
+  useEffect(() => {
+    onStatusMessage?.(message);
+  }, [message, onStatusMessage]);
+  useEffect(() => {
+    onModeChange?.(mode);
+  }, [mode, onModeChange]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -448,42 +473,69 @@ export function WhatsAppEmbeddedSignup({
       );
     }
   }
+  const wizard = layout === 'wizard';
   return (
     <div
       className={cn(
-        'bg-card text-card-foreground overflow-hidden rounded-2xl border shadow-sm',
-        prominent && 'mx-auto max-w-2xl'
+        !wizard &&
+          'bg-card text-card-foreground overflow-hidden rounded-2xl border shadow-sm',
+        !wizard && prominent && 'mx-auto max-w-2xl'
       )}
     >
       <div
         className={cn(
-          'space-y-5 p-6 sm:p-8',
-          prominent && 'flex flex-col items-center py-8 text-center sm:py-10'
+          'space-y-5',
+          wizard ? 'p-6 sm:p-8' : 'space-y-5 p-6 sm:p-8',
+          prominent && !wizard && 'flex flex-col items-center py-8 text-center sm:py-10'
         )}
       >
-        <div
-          className={cn(
-            'flex items-start gap-4',
-            prominent && 'flex-col items-center gap-5'
-          )}
-        >
-          <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 ring-1 ring-emerald-500/15 dark:text-emerald-400">
-            <MessageCircle aria-hidden="true" className="size-7" />
+        {!wizard && (
+          <div
+            className={cn(
+              'flex items-start gap-4',
+              prominent && 'flex-col items-center gap-5'
+            )}
+          >
+            <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 ring-1 ring-emerald-500/15 dark:text-emerald-400">
+              <MessageCircle aria-hidden="true" className="size-7" />
+            </div>
+            <div className="space-y-2">
+              <p className="text-muted-foreground text-xs font-semibold tracking-widest uppercase">
+                WhatsApp Business
+              </p>
+              <h2 className="text-foreground text-2xl font-semibold tracking-tight">
+                {reconnectId ? 'Reconnect WhatsApp' : 'Connect WhatsApp'}
+              </h2>
+              <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
+                {reconnectId
+                  ? 'Securely refresh access to this number with Facebook.'
+                  : 'Bring customer conversations, replies and templates together in your shared inbox.'}
+              </p>
+            </div>
           </div>
-          <div className="space-y-2">
-            <p className="text-muted-foreground text-xs font-semibold tracking-widest uppercase">
-              WhatsApp Business
-            </p>
-            <h2 className="text-foreground text-2xl font-semibold tracking-tight">
-              {reconnectId ? 'Reconnect WhatsApp' : 'Connect WhatsApp'}
+        )}
+        {wizard && !reconnectId && (
+          <header className="space-y-2">
+            <h2 className="text-foreground text-xl font-semibold tracking-tight sm:text-2xl">
+              {phase === 'preparing' || phase === 'ready'
+                ? 'Before you open Facebook'
+                : phase === 'signup' || phase === 'unconfirmed'
+                  ? 'Continue in the Facebook window'
+                  : phase === 'saving'
+                    ? 'Finishing your connection'
+                    : 'How will you connect?'}
             </h2>
-            <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
-              {reconnectId
-                ? 'Securely refresh access to this number with Facebook.'
-                : 'Bring customer conversations, replies and templates together in your shared inbox.'}
+            <p className="text-muted-foreground max-w-xl text-sm leading-relaxed">
+              {phase === 'preparing'
+                ? 'We are preparing a secure session with Meta.'
+                : phase === 'signup' || phase === 'unconfirmed'
+                  ? 'Select your WhatsApp account and phone number in the popup. Keep this tab open.'
+                  : phase === 'saving'
+                    ? 'Registering your number and verifying webhooks. This only takes a moment.'
+                    : 'Choose the option that matches how you already use WhatsApp for your business.'}
             </p>
-          </div>
-        </div>
+          </header>
+        )}
         {!reconnectId && (
           <fieldset
             disabled={!['idle', 'ready'].includes(phase)}
@@ -524,6 +576,26 @@ export function WhatsAppEmbeddedSignup({
             ))}
           </fieldset>
         )}
+        {wizard &&
+          !reconnectId &&
+          (phase === 'ready' || phase === 'preparing') && (
+            <ul className="text-muted-foreground space-y-2 text-sm">
+              <li className="flex gap-2">
+                <span className="text-emerald-600">✓</span>
+                Meta Business Portfolio access for this workspace
+              </li>
+              <li className="flex gap-2">
+                <span className="text-emerald-600">✓</span>
+                {mode === 'coexistence'
+                  ? 'WhatsApp Business app installed on your phone'
+                  : 'A phone number you can verify with Meta'}
+              </li>
+              <li className="flex gap-2">
+                <span aria-hidden>○</span>
+                Pop-up blockers disabled for this site
+              </li>
+            </ul>
+          )}
         {mode === 'coexistence' && (
           <div className="text-muted-foreground space-y-2 text-left text-xs leading-relaxed">
             <p>
@@ -627,7 +699,7 @@ export function WhatsAppEmbeddedSignup({
             {message}
           </p>
         )}
-        {onManualSetup && (
+        {showManualSetup && onManualSetup && (
           <details className="text-muted-foreground text-xs">
             <summary className="cursor-pointer py-1">Advanced Options</summary>
             <Button
@@ -640,7 +712,12 @@ export function WhatsAppEmbeddedSignup({
           </details>
         )}
       </div>
-      <div className="bg-muted/30 border-t px-6 py-4 sm:px-8">
+      <div
+        className={cn(
+          'bg-muted/30 border-t px-6 py-4 sm:px-8',
+          wizard && 'mt-2 border-t-0 bg-transparent px-6 pb-6 sm:px-8'
+        )}
+      >
         <p className="text-muted-foreground text-xs leading-relaxed">
           You pay Meta directly for WhatsApp usage. RGCRM SaaS charges are
           separate. Signup does not confirm payment readiness. Configure your

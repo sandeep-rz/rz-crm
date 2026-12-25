@@ -589,7 +589,7 @@ export function MessageComposer({
   // ---- Render --------------------------------------------------------
 
   return (
-    <div className="border-border bg-card border-t p-3">
+    <div className="border-border bg-card border-t px-3 py-3 sm:px-4">
       {whatsapp.status === 'unavailable' && (
         <div className="mb-2 flex items-center justify-between gap-3 rounded-lg bg-amber-500/10 px-3 py-2">
           <p className="text-xs text-amber-700 dark:text-amber-300">
@@ -847,7 +847,7 @@ export function MessageComposer({
             // The placeholder text also surfaces the read-only state.
             title={readOnly ? t('readOnlyTitle') : undefined}
             className={cn(
-              'border-border bg-muted text-foreground placeholder-muted-foreground focus:border-primary/50 order-1 min-w-0 flex-1 resize-none rounded-xl border px-4 py-2.5 text-sm transition-colors outline-none sm:order-2',
+              'border-border bg-background text-foreground placeholder-muted-foreground focus:border-primary/50 order-1 min-w-0 flex-1 resize-none rounded-lg border px-3 py-2 text-sm transition-colors outline-none sm:order-2',
               (sessionExpired || composerReadOnly) &&
                 'cursor-not-allowed opacity-50'
             )}
@@ -859,7 +859,7 @@ export function MessageComposer({
             gateReason="send messages"
             disabled={!text.trim() || sessionExpired || sending}
             onClick={handleSend}
-            className="bg-primary hover:bg-primary/90 order-1 h-9 w-9 shrink-0 p-0 disabled:opacity-40 sm:order-3"
+            className="bg-primary hover:bg-primary-hover order-1 h-9 w-9 shrink-0 rounded-lg p-0 disabled:opacity-40 sm:order-3"
           >
             <Send className="h-4 w-4" />
           </GatedButton>

@@ -42,7 +42,7 @@ export function MediaUnavailable({
   t: Translator;
 }) {
   return (
-    <div className="bg-muted/40 text-muted-foreground flex items-center gap-2 rounded-lg px-3 py-2 text-xs">
+    <div className="border-border bg-muted/50 text-muted-foreground flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs">
       <ImageOff className="text-muted-foreground h-4 w-4 shrink-0" />
       <span>{t('unavailable', { label })}</span>
     </div>
@@ -128,11 +128,7 @@ export function MediaImageBubble({
   const { downloading, download } = useMediaDownload(message, t);
 
   if (status === 'error' || broken) {
-    return (
-      <MediaPlaceholder>
-        <ImageOff className="text-muted-foreground h-8 w-8" />
-      </MediaPlaceholder>
-    );
+    return <MediaUnavailable label={t('photo')} t={t} />;
   }
 
   if (status !== 'ready' || !src) {

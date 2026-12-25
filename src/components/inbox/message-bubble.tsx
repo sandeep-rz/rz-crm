@@ -399,10 +399,10 @@ export function MessageBubble({
     <div className={cn('flex flex-col', isAgent ? 'items-end' : 'items-start')}>
       <div
         className={cn(
-          'relative rounded-2xl px-3 py-2',
+          'relative rounded-xl px-3 py-2 shadow-sm',
           isAgent
-            ? 'bg-primary text-primary-foreground rounded-br-md'
-            : 'bg-muted text-foreground rounded-bl-md'
+            ? 'bg-primary text-primary-foreground rounded-br-sm'
+            : 'border-border bg-card text-foreground rounded-bl-sm border'
         )}
       >
         {reply && (
@@ -455,7 +455,7 @@ export function MessageBubble({
       </div>
       {failure && (
         <p
-          className="text-muted-foreground mt-0.5 px-1 text-[10px] leading-tight"
+          className="mt-1 max-w-xs rounded-md border border-red-500/20 bg-red-500/10 px-2 py-1 text-[10px] leading-tight text-red-700 dark:text-red-300"
           title={failure}
         >
           {t('notDelivered')}: {failure}

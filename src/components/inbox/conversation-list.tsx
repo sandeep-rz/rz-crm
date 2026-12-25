@@ -56,6 +56,7 @@ export function ConversationList({
   whatsappConnections = [],
 }: ConversationListProps) {
   const t = useTranslations('Inbox.conversationList');
+  const tSidebar = useTranslations('Sidebar');
   const { accountId } = useAuth();
 
   const FILTER_OPTIONS: { label: string; value: InboxFilter }[] = useMemo(
@@ -244,51 +245,46 @@ export function ConversationList({
     [onSelect]
   );
 
-  const activeFilter = FILTER_OPTIONS.find((o) => o.value === filter);
-
   return (
     // w-full on mobile so the list occupies the whole viewport when it's
-    // the single pane showing; fixed 320px on desktop where it shares the
+    // the single pane showing; fixed width on desktop where it shares the
     // row with the thread + contact sidebar.
     <div className="border-border bg-card flex h-full w-full flex-col border-r lg:w-80">
-      {/* Search + Filter */}
-      <div className="border-border space-y-2 border-b p-3">
+      <div className="border-border space-y-2.5 border-b px-3 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-foreground text-sm font-semibold">
+            {tSidebar('inbox')}
+          </h2>
+          <span className="text-muted-foreground text-[11px] tabular-nums">
+            {filtered.length}
+          </span>
+        </div>
         <div className="relative">
           <Search className="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
           <Input
             value={search}
             onChange={handleSearchChange}
             placeholder={t('searchPlaceholder')}
-            className="border-border bg-muted text-foreground placeholder-muted-foreground focus:border-primary/50 pl-9 text-sm"
+            className="border-border bg-background text-foreground placeholder-muted-foreground focus:border-primary/50 h-9 pl-9 text-sm"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs">
-              {activeFilter?.label ?? t('filterAll')}
-              <ChevronDown className="h-3 w-3" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              className="border-border bg-popover"
+          {FILTER_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setFilter(opt.value)}
+              className={cn(
+                'inline-flex h-7 items-center rounded-full px-2.5 text-[11px] font-medium transition-colors',
+                filter === opt.value
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground hover:text-foreground'
+              )}
             >
-              {FILTER_OPTIONS.map((opt) => (
-                <DropdownMenuItem
-                  key={opt.value}
-                  onClick={() => setFilter(opt.value)}
-                  className={cn(
-                    'text-sm',
-                    filter === opt.value
-                      ? 'text-primary'
-                      : 'text-popover-foreground'
-                  )}
-                >
-                  {opt.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+              {opt.label}
+            </button>
+          ))}
 
           {whatsappConnections.length > 1 && (
             <DropdownMenu>
@@ -526,17 +522,17 @@ function ConversationItem({
     <button
       onClick={handleClick}
       className={cn(
-        'hover:bg-muted/50 flex w-full items-start gap-3 px-3 py-3 text-left transition-colors',
-        isActive && 'border-primary bg-muted/70 border-l-2'
+        'hover:bg-muted/60 flex w-full items-start gap-2.5 border-b border-transparent px-3 py-2.5 text-left transition-colors',
+        isActive && 'border-primary bg-primary-soft/70 border-l-2'
       )}
     >
       {/* Avatar */}
-      <div className="bg-muted text-foreground flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-medium">
+      <div className="bg-muted text-foreground flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-medium">
         {contact?.avatar_url ? (
           <img
             src={contact.avatar_url}
             alt={displayName}
-            className="h-10 w-10 rounded-full object-cover"
+            className="h-9 w-9 rounded-full object-cover"
           />
         ) : (
           initials
@@ -546,7 +542,12 @@ function ConversationItem({
       {/* Content */}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-foreground truncate text-sm font-medium">
+          <span
+            className={cn(
+              'text-foreground truncate text-sm',
+              conversation.unread_count > 0 ? 'font-semibold' : 'font-medium'
+            )}
+          >
             {displayName}
           </span>
           <span className="text-muted-foreground shrink-0 text-[10px]">
@@ -554,7 +555,14 @@ function ConversationItem({
           </span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="text-muted-foreground truncate text-xs">
+          <p
+            className={cn(
+              'truncate text-xs',
+              conversation.unread_count > 0
+                ? 'text-foreground'
+                : 'text-muted-foreground'
+            )}
+          >
             {conversation.last_message_text || t('noMessagesYet')}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">

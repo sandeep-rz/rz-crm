@@ -166,17 +166,8 @@ const STATUS_OPTIONS: {
   { label: 'Closed', value: 'closed', color: 'text-muted-foreground' },
 ];
 
-/**
- * WhatsApp-style doodle background applied to the chat area (both the
- * active thread and the empty state). The SVG tile lives at
- * `/public/inbox-doodle.svg`; the slate-950 colour sits underneath so
- * the doodles read as a subtle pattern rather than a stark grid.
- *
- * Defined once at module scope so the two render paths can't drift —
- * if we ever switch the asset, both spots update together.
- */
-const DOODLE_BG_CLASSES =
-  "bg-background bg-[url('/inbox-doodle.svg')] bg-repeat";
+/** Flat CRM canvas for the thread and empty state. */
+const THREAD_BG_CLASSES = 'bg-muted/40';
 
 export function MessageThread({
   conversation,
@@ -1030,24 +1021,21 @@ export function MessageThread({
     [conversation, onAssignChange, t]
   );
 
-  // Empty state — same WhatsApp-style doodle background as the active
-  // thread below, so swapping between empty/selected doesn't change the
-  // pattern under the user's eye.
   if (!conversation || !contact) {
     return (
       <div
         className={cn(
           'flex flex-1 flex-col items-center justify-center',
-          DOODLE_BG_CLASSES
+          THREAD_BG_CLASSES
         )}
       >
-        <div className="bg-muted flex h-16 w-16 items-center justify-center rounded-full">
-          <MessageSquare className="text-muted-foreground h-8 w-8" />
+        <div className="bg-card ring-border flex h-14 w-14 items-center justify-center rounded-2xl ring-1">
+          <MessageSquare className="text-muted-foreground h-7 w-7" />
         </div>
-        <h3 className="text-muted-foreground mt-4 text-sm font-medium">
+        <h3 className="text-foreground mt-4 text-sm font-semibold">
           {t('selectConversation')}
         </h3>
-        <p className="text-muted-foreground mt-1 text-xs">
+        <p className="text-muted-foreground mt-1 max-w-xs text-center text-xs">
           {t('selectConversationHint')}
         </p>
       </div>
@@ -1076,11 +1064,9 @@ export function MessageThread({
     // clipped and the hover toolbar overlaps the Tags panel. Letting the
     // root shrink lets the bubbles' break-words / max-w caps apply.
     // Issue #257.
-    <div className={cn('flex min-w-0 flex-1 flex-col', DOODLE_BG_CLASSES)}>
-      {/* Header — solid card surface sits on top of the doodle so the
-          name/avatar/dropdowns stay legible. */}
-      <div className="border-border bg-card flex items-center justify-between gap-2 border-b px-3 py-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+    <div className={cn('flex min-w-0 flex-1 flex-col', THREAD_BG_CLASSES)}>
+      <div className="border-border bg-card flex items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           {/* Back-to-list button — mobile only. Hidden on lg+ where the
               conversation list is always visible next to the thread. */}
           {onBack && (
@@ -1093,23 +1079,28 @@ export function MessageThread({
               <ArrowLeft className="h-5 w-5" />
             </button>
           )}
-          <div className="bg-muted text-foreground flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-sm font-medium">
+          <div className="bg-primary-soft text-primary flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-sm font-semibold">
             {displayName.charAt(0).toUpperCase()}
           </div>
-          <div className="min-w-0">
-            <h2 className="text-foreground truncate text-sm font-semibold">
-              {displayName}
-            </h2>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="text-foreground min-w-0 flex-1 truncate text-sm font-semibold">
+                {displayName}
+              </h2>
+              <span className="bg-primary-soft text-primary hidden shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium 2xl:inline">
+                WhatsApp
+              </span>
+            </div>
             <p className="text-muted-foreground truncate text-xs">
               {contactHandle(contact)}
             </p>
           </div>
-          {/* Session timer badge — hidden on the narrowest phones so
-              the name + back arrow keep their room. */}
+          {/* Session timer badge — hidden until the thread has room
+              beside the list and contact panel. */}
           <Badge
             variant="outline"
             className={cn(
-              'border-border ml-1 hidden gap-1 text-[10px] sm:ml-2 sm:inline-flex',
+              'border-border ml-1 hidden shrink-0 gap-1 text-[10px] 2xl:inline-flex',
               sessionInfo.expired ? 'text-red-400' : 'text-primary'
             )}
           >
@@ -1118,7 +1109,7 @@ export function MessageThread({
           </Badge>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           {/* Contact-panel toggle — desktop only. The contact sidebar
               eats a chunk of horizontal width that crowds the thread on
               smaller laptops; this lets agents reclaim it when they just
@@ -1188,8 +1179,14 @@ export function MessageThread({
           <DropdownMenu>
             <DropdownMenuTrigger
               className={cn(
-                'hover:bg-muted inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs',
-                currentStatus?.color ?? 'text-muted-foreground'
+                'inline-flex h-7 items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-medium',
+                currentStatus?.value === 'open' &&
+                  'border-primary/20 bg-primary-soft text-primary',
+                currentStatus?.value === 'pending' &&
+                  'border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+                currentStatus?.value === 'closed' &&
+                  'border-border bg-muted text-muted-foreground',
+                !currentStatus && 'border-border text-muted-foreground'
               )}
             >
               {currentStatus ? t(`status${currentStatus.label}`) : t('status')}
@@ -1282,7 +1279,7 @@ export function MessageThread({
       </div>
 
       {/* Messages Area */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="border-primary h-5 w-5 animate-spin rounded-full border-2 border-t-transparent" />
@@ -1313,10 +1310,12 @@ export function MessageThread({
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}
-                <div className="mb-4 flex items-center justify-center">
-                  <span className="bg-muted text-muted-foreground rounded-full px-3 py-1 text-[10px] font-medium">
+                <div className="mb-4 flex items-center gap-3">
+                  <span className="bg-border h-px flex-1" />
+                  <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
                     {formatDateSeparator(group.date, t)}
                   </span>
+                  <span className="bg-border h-px flex-1" />
                 </div>
                 {/* Messages */}
                 <div className="space-y-2">

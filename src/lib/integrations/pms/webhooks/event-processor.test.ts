@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('../guest-link-scheduler', () => ({
+  schedulePmsAutomationsAfterGuestResolved: vi.fn(async () => undefined),
+}));
+
 import {
   PmsProviderError,
   type PmsProvider,
@@ -545,7 +549,10 @@ describe('guest.updated event dispatch', () => {
     const projections = new MemoryReservationStore();
     const canonical = providerFor(reservation);
     const scheduleAutomations = vi.fn();
-    const syncGuest = vi.fn(async () => 'updated' as const);
+    const syncGuest = vi.fn(async () => ({
+      outcome: 'updated' as const,
+      reservationIds: [],
+    }));
     const guestEvent = {
       ...claim,
       eventType: 'guest.updated',
@@ -577,7 +584,10 @@ describe('guest.updated event dispatch', () => {
     const events = new MemoryEventStore();
     const projections = new MemoryReservationStore();
     const canonical = providerFor(reservation);
-    const syncGuest = vi.fn(async () => 'unmapped' as const);
+    const syncGuest = vi.fn(async () => ({
+      outcome: 'unmapped' as const,
+      reservationIds: [],
+    }));
     const scheduleAutomations = vi.fn();
     const result = await processPmsWebhookEvent(
       {

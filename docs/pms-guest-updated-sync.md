@@ -1,12 +1,20 @@
-# guest.updated integration — staged, not deployed
+# guest.updated integration
+
+## Guest bootstrap and CRM manual link (migration 110)
+
+- `guest.updated` bootstraps unmapped guests when a property reservation exists (`crm_ensure_pms_guest_contact_v1`), with optional single-contact auto-map (`accounts.pms_auto_map_unique_phone`, default on).
+- Hosts link guests from the reservation sheet via `crm_link_pms_reservation_guest_v1` / `POST /api/pms/reservations/:id/guest-link`; automations schedule after resolve.
+- Collision without auto-map or host link stays `unresolved`; webhook is ignored with a manual-link reason.
+
+# guest.updated integration — staged, not deployed (historical)
 
 ## Scope
 
 - PMS already emits one property-scoped `guest.updated` webhook per guest contact update.
 - CRM accepts and queues `guest.updated` using the existing signed webhook receiver.
-- CRM's existing worker handles guest events separately from reservations and **does not schedule reservation automations**.
-- Only an existing `pms_contact_external_identities` mapping with a reservation at the event's property can be updated. No fuzzy email/phone matching or implicit contact creation.
-- The CRM worker retrieves the canonical guest through an **existing authenticated PMS reservation API**, using a previously synchronized reservation for that guest/property.
+- Mapped guests: field updates via `sync_mapped_pms_guest_contact_v2` (no reservation re-sync).
+- Unmapped guests with a stay on the property: bootstrap via `crm_ensure_pms_guest_contact_v1`; first link schedules booking automations when a confirmation webhook exists.
+- Collisions when auto-map is off or ambiguous: host uses reservation **Save and link guest** in CRM.
 - `sync_mapped_pms_guest_contact()` updates mapped contact name/email/phone and records an event timestamp under a row lock to ignore older guest events. CRM-only tags, consent, notes, conversations and history are untouched.
 - A non-E.164 PMS phone is not copied onto an existing CRM phone. Explicit clears are propagated as empty string (phone) or NULL (name/email).
 

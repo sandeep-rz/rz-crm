@@ -15,7 +15,12 @@ import {
   type PmsReservationSyncStore,
 } from '../reservation-sync';
 import { canonicalReservationSource, isSupportedRzPmsEvent } from './envelope';
-import { PmsGuestSyncError, syncPmsGuestContact } from '../guest-sync';
+import {
+  PmsGuestSyncError,
+  syncPmsGuestContact,
+  type GuestSyncResult,
+} from '../guest-sync';
+import { schedulePmsAutomationsAfterGuestResolved } from '../guest-link-scheduler';
 import {
   schedulePmsAutomationsAfterSync,
   completeCanonicalPmsEvent,
@@ -229,26 +234,38 @@ export async function processPmsWebhookEvent(
     );
 
     if (event.eventType === 'guest.updated') {
-      const result = await (dependencies.syncGuest ?? syncPmsGuestContact)(
-        {
-          accountId: event.accountId,
-          integration: context.integration,
-          propertyId: context.property.id,
-          externalPropertyId: context.property.externalPropertyId,
-          externalGuestId: event.externalResourceId,
-          occurredAt: event.occurredAt ?? now().toISOString(),
-        },
-        provider
-      );
-      if (result === 'unmapped') {
-        // No linked PMS identity means there is no safe CRM contact to modify.
-        // This is a terminal no-op until an initial reservation creates the mapping.
+      const guestCtx = {
+        accountId: event.accountId,
+        integration: context.integration,
+        propertyId: context.property.id,
+        externalPropertyId: context.property.externalPropertyId,
+        externalGuestId: event.externalResourceId,
+        occurredAt: event.occurredAt ?? now().toISOString(),
+      };
+      const result: GuestSyncResult = await (
+        dependencies.syncGuest ?? syncPmsGuestContact
+      )(guestCtx, provider);
+      if (result.outcome === 'unmapped') {
         await store.markIgnored(
           event,
           now().toISOString(),
-          'PMS guest has no linked CRM reservation/contact.'
+          'PMS guest has no CRM reservation on this property.'
         );
         return { eventId: event.id, status: 'ignored' };
+      }
+      if (result.outcome === 'unresolved') {
+        await store.markIgnored(
+          event,
+          now().toISOString(),
+          'PMS guest matches an existing CRM contact; link the guest manually.'
+        );
+        return { eventId: event.id, status: 'ignored' };
+      }
+      if (result.reservationIds.length > 0) {
+        await schedulePmsAutomationsAfterGuestResolved({
+          accountId: event.accountId,
+          reservationIds: result.reservationIds,
+        });
       }
       await store.markProcessed(event, now().toISOString());
       return { eventId: event.id, status: 'processed' };

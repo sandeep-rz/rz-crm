@@ -12,7 +12,11 @@ import {
   metaErrorPayload,
 } from '@/lib/whatsapp/meta-error-explain';
 import { appSubscriptionState } from '@/lib/whatsapp/waba-pairing';
-import { getSubscribedApps, verifyPhoneNumber } from '@/lib/whatsapp/meta-api';
+import {
+  getSubscribedApps,
+  MetaApiError,
+  verifyPhoneNumber,
+} from '@/lib/whatsapp/meta-api';
 
 /**
  * GET /api/whatsapp/config/verify-registration
@@ -121,6 +125,8 @@ export async function GET(request: Request) {
 
   let phoneInfo;
   let phoneFailure: ReturnType<typeof explainMetaError> | null = null;
+  // Meta's original HTTP status. explainMetaError remaps this to 400 | 502.
+  let phoneHttpStatus: number | undefined;
   let wabaSubscription = {
     checked: false,
     subscribed: null as boolean | null,
@@ -135,6 +141,7 @@ export async function GET(request: Request) {
     });
     checks.phone_metadata_ok = true;
   } catch (err) {
+    phoneHttpStatus = err instanceof MetaApiError ? err.httpStatus : undefined;
     phoneFailure = explainMetaError(err, 'verify_number', {
       phoneNumberId: config.phone_number_id,
       wabaId: config.waba_id,
@@ -194,8 +201,8 @@ export async function GET(request: Request) {
     config.status === 'connected' &&
     (!checks.phone_metadata_ok ||
       checks.waba_subscribed_to_app === false ||
-      phoneFailure?.httpStatus === 401 ||
-      phoneFailure?.httpStatus === 403)
+      phoneHttpStatus === 401 ||
+      phoneHttpStatus === 403)
   ) {
     const admin = createAdminClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,

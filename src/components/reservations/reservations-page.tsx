@@ -61,6 +61,7 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PropertySelector } from '@/components/properties/property-selector';
+import { ReservationGuestLink } from '@/components/reservations/reservation-guest-link';
 import { useWorkspaceProperties } from '@/hooks/use-workspace-properties';
 import { selectedProperty } from '@/lib/properties/property-context';
 
@@ -460,6 +461,44 @@ export function ReservationsPage() {
         onOpenChange={(open) => {
           if (!open) setSelected(null);
         }}
+        onGuestLinked={() => {
+          requestId.current += 1;
+          const id = requestId.current;
+          if (!accountId) return;
+          void supabase
+            .rpc('list_crm_reservations', {
+              p_account_id: accountId,
+              p_lifecycle: view,
+              p_search: search.trim() || null,
+              p_property_id: property === 'all' ? null : property,
+              p_channel: channel === 'all' ? null : channel,
+              p_status: status === 'all' ? null : status,
+              p_date_from: from || null,
+              p_date_to: to || null,
+              p_limit: PAGE_SIZE,
+              p_offset: (page - 1) * PAGE_SIZE,
+            })
+            .then(({ data, error: queryError }) => {
+              if (id !== requestId.current) return;
+              setError(Boolean(queryError));
+              setRows(
+                queryError
+                  ? []
+                  : ((data ?? []) as Record<string, unknown>[]).flatMap(
+                      (entry) => {
+                        const parsed = parseReservation(entry);
+                        return parsed ? [parsed] : [];
+                      }
+                    )
+              );
+              if (selected) {
+                const refreshed = ((data ?? []) as Record<string, unknown>[])
+                  .map((entry) => parseReservation(entry))
+                  .find((entry) => entry?.id === selected.id);
+                if (refreshed) setSelected(refreshed);
+              }
+            });
+        }}
       />
     </div>
   );
@@ -577,9 +616,11 @@ export function ReservationCard({
 function ReservationSheet({
   row,
   onOpenChange,
+  onGuestLinked,
 }: {
   row: ReservationRecord | null;
   onOpenChange: (open: boolean) => void;
+  onGuestLinked: () => void;
 }) {
   if (!row) return null;
   const nights = nightsBetween(row.checkIn, row.checkOut);
@@ -626,6 +667,7 @@ function ReservationSheet({
               ['Email', row.guestEmail],
             ]}
           />
+          <ReservationGuestLink row={row} onLinked={onGuestLinked} />
           {row.contactId && (
             <Link
               href={`/contacts?contact=${row.contactId}`}

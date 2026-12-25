@@ -66,13 +66,24 @@ function harness(reservation: PmsReservation = fixture()) {
     externalId: 'reservation-1',
     sourceType: 'pms_reservations',
   }));
+  const findAnchorReservation = vi.fn(async () => null);
+  const bootstrapGuestContact = vi.fn(async () => ({
+    outcome: 'no_reservations' as const,
+  }));
   const updateMappedContact = vi.fn(async () => true);
-  const store: GuestSyncStore = { findLinkedReservation, updateMappedContact };
+  const store: GuestSyncStore = {
+    findLinkedReservation,
+    findAnchorReservation,
+    bootstrapGuestContact,
+    updateMappedContact,
+  };
   return {
     provider,
     store,
     getCanonicalReservation,
     findLinkedReservation,
+    findAnchorReservation,
+    bootstrapGuestContact,
     updateMappedContact,
   };
 }
@@ -84,8 +95,8 @@ describe('PMS guest.updated contact sync', () => {
       externalId: 'room-1',
       sourceType: 'pms_bookings',
     });
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
-      'unmapped'
+    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
+      { outcome: 'unmapped' }
     );
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).not.toHaveBeenCalled();
@@ -108,8 +119,8 @@ describe('PMS guest.updated contact sync', () => {
       phone: null,
       clearedFields: [],
     }));
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
-      'updated'
+    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
+      { outcome: 'updated' }
     );
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalledWith(
@@ -155,8 +166,8 @@ describe('PMS guest.updated contact sync', () => {
       externalId: 'reservation-1',
       sourceType: 'bookings',
     });
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
-      'updated'
+    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
+      { outcome: 'updated' }
     );
     expect(h.getCanonicalReservation).toHaveBeenCalledWith({
       integration: ctx.integration,
@@ -172,14 +183,51 @@ describe('PMS guest.updated contact sync', () => {
     });
   });
 
-  it('does not create contacts when no reservation mapping exists', async () => {
+  it('does not bootstrap when no reservation exists for the guest', async () => {
     const h = harness();
     h.findLinkedReservation.mockResolvedValue(null as never);
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toBe(
-      'unmapped'
+    h.findAnchorReservation.mockResolvedValue(null as never);
+    h.provider.getGuest = vi.fn(async () => ({
+      externalId: ctx.externalGuestId,
+      externalPropertyId: ctx.externalPropertyId,
+      fullName: 'Example Guest',
+      email: null,
+      phone: null,
+      clearedFields: [],
+    }));
+    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
+      { outcome: 'unmapped' }
     );
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
+    expect(h.bootstrapGuestContact).not.toHaveBeenCalled();
     expect(h.updateMappedContact).not.toHaveBeenCalled();
+  });
+
+  it('bootstraps an unmapped guest when a reservation exists', async () => {
+    const h = harness();
+    h.findLinkedReservation.mockResolvedValue(null as never);
+    h.findAnchorReservation.mockResolvedValue({
+      externalId: 'reservation-1',
+      sourceType: 'pms_reservations',
+    });
+    h.bootstrapGuestContact.mockResolvedValue({
+      outcome: 'bootstrapped',
+      reservationIds: ['res-1'],
+    });
+    h.provider.getGuest = vi.fn(async () => ({
+      externalId: ctx.externalGuestId,
+      externalPropertyId: ctx.externalPropertyId,
+      fullName: 'Example Guest',
+      email: null,
+      phone: '+919876543210',
+      clearedFields: [],
+      updatedAt: ctx.occurredAt,
+    }));
+    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
+      { outcome: 'bootstrapped', reservationIds: ['res-1'] }
+    );
+    expect(h.bootstrapGuestContact).toHaveBeenCalled();
+    expect(h.updateMappedContact).toHaveBeenCalled();
   });
 
   it('rejects a reservation that now belongs to a different guest', async () => {
@@ -233,7 +281,9 @@ describe('incremental PMS guest snapshots', () => {
   };
   it('uses source version and explicit phone clear without another HTTP fetch', async () => {
     const h = harness();
-    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('updated');
+    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toMatchObject({
+      outcome: 'updated',
+    });
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -249,7 +299,9 @@ describe('incremental PMS guest snapshots', () => {
       externalId: 'rz-parent:reservation-1',
       sourceType: 'reservations',
     });
-    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('updated');
+    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toMatchObject({
+      outcome: 'updated',
+    });
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -269,7 +321,9 @@ describe('incremental PMS guest snapshots', () => {
       )
     ).rejects.toMatchObject({ code: 'guest_mismatch' });
     h.findLinkedReservation.mockResolvedValue(null as never);
-    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toBe('unmapped');
+    expect(await applyPmsGuestDelta(ctx, guest, h.store)).toMatchObject({
+      outcome: 'unmapped',
+    });
     expect(h.updateMappedContact).not.toHaveBeenCalled();
   });
   it('does not silently swallow a persisted phone conflict', async () => {

@@ -23,10 +23,42 @@ export interface LinkedGuestReservation {
   sourceType: string;
 }
 
+export type GuestSyncOutcome =
+  | 'updated'
+  | 'bootstrapped'
+  | 'unmapped'
+  | 'unresolved';
+
+export interface GuestSyncResult {
+  outcome: GuestSyncOutcome;
+  reservationIds: string[];
+}
+
+export interface GuestBootstrapResult {
+  outcome:
+    | 'linked'
+    | 'bootstrapped'
+    | 'already_mapped'
+    | 'unresolved_collision'
+    | 'no_reservations';
+  contactId?: string;
+  reservationIds?: string[];
+}
+
 export interface GuestSyncStore {
   findLinkedReservation(
     input: GuestSyncContext
   ): Promise<LinkedGuestReservation | null>;
+  findAnchorReservation(
+    input: GuestSyncContext
+  ): Promise<LinkedGuestReservation | null>;
+  bootstrapGuestContact(
+    input: GuestSyncContext & {
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+    }
+  ): Promise<GuestBootstrapResult>;
   updateMappedContact(
     input: GuestSyncContext & {
       name: string | null;
@@ -50,15 +82,190 @@ export class PmsGuestSyncError extends Error {
   }
 }
 
+interface GuestFieldSnapshot {
+  occurredAt: string;
+  sourceVersion: boolean;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+async function readSharedGuestFields(
+  input: GuestSyncContext,
+  provider: PmsProvider
+): Promise<GuestFieldSnapshot> {
+  if (!provider.getGuest)
+    throw new PmsGuestSyncError(
+      'Canonical guest endpoint unavailable.',
+      'invalid_guest'
+    );
+  const guest = await provider.getGuest({
+    integration: input.integration,
+    externalPropertyId: input.externalPropertyId,
+    externalGuestId: input.externalGuestId,
+  });
+  if (
+    guest.externalPropertyId !== input.externalPropertyId ||
+    guest.externalId !== input.externalGuestId
+  ) {
+    throw new PmsGuestSyncError('Guest/property mismatch.', 'guest_mismatch');
+  }
+  let occurredAt = input.occurredAt;
+  let sourceVersion = false;
+  if (guest.updatedAt && Number.isFinite(Date.parse(guest.updatedAt))) {
+    occurredAt = guest.updatedAt;
+    sourceVersion = true;
+  }
+  const explicitlyCleared = guest.clearedFields.includes('phone');
+  const rawPhone = explicitlyCleared ? null : guest.phone;
+  const normalized = rawPhone ? parseInternationalPhone(rawPhone) : null;
+  return {
+    occurredAt,
+    sourceVersion,
+    name: guest.clearedFields.includes('name') ? null : guest.fullName,
+    email: guest.clearedFields.includes('email') ? null : guest.email,
+    phone: explicitlyCleared ? '' : normalized ? '+' + normalized : null,
+  };
+}
+
+async function readNativeGuestFields(
+  input: GuestSyncContext,
+  provider: PmsProvider,
+  linked: LinkedGuestReservation
+): Promise<GuestFieldSnapshot> {
+  const reservation = await provider.getCanonicalReservation({
+    integration: input.integration,
+    externalPropertyId: input.externalPropertyId,
+    externalReservationId: linked.externalId,
+    sourceType: 'bookings',
+  });
+  if (
+    reservation.externalPropertyId !== input.externalPropertyId ||
+    reservation.externalId !== linked.externalId ||
+    reservation.sourceType !== 'bookings' ||
+    reservation.guest.externalId !== input.externalGuestId
+  ) {
+    throw new PmsGuestSyncError(
+      'Canonical guest/reservation/property mismatch.',
+      'guest_mismatch'
+    );
+  }
+  const rawPhone = reservation.guest.phone;
+  const normalized = rawPhone ? parseInternationalPhone(rawPhone) : null;
+  return {
+    occurredAt: input.occurredAt,
+    sourceVersion: false,
+    name: reservation.guest.fullName,
+    email: reservation.guest.email,
+    phone: !rawPhone ? '' : normalized ? '+' + normalized : null,
+  };
+}
+
+function guestDeltaToFields(
+  input: GuestSyncContext,
+  guest: PmsGuestDelta
+): GuestFieldSnapshot {
+  const normalized = parseInternationalPhone(guest.phone);
+  return {
+    occurredAt: guest.updatedAt,
+    sourceVersion: true,
+    name: guest.clearedFields.includes('name') ? null : guest.fullName,
+    email: guest.clearedFields.includes('email') ? null : guest.email,
+    phone: guest.clearedFields.includes('phone')
+      ? ''
+      : normalized
+        ? '+' + normalized
+        : null,
+  };
+}
+
+async function applyMappedGuestUpdate(
+  input: GuestSyncContext,
+  store: GuestSyncStore,
+  fields: GuestFieldSnapshot
+): Promise<'updated' | 'unmapped'> {
+  const updated = await store.updateMappedContact({
+    ...input,
+    occurredAt: fields.occurredAt,
+    ...(fields.sourceVersion ? { sourceVersion: true } : {}),
+    name: fields.name,
+    email: fields.email,
+    phone: fields.phone,
+  });
+  return updated ? 'updated' : 'unmapped';
+}
+
+async function syncGuestWithFields(
+  input: GuestSyncContext,
+  store: GuestSyncStore,
+  linked: LinkedGuestReservation | null,
+  fields: GuestFieldSnapshot
+): Promise<GuestSyncResult> {
+  if (linked) {
+    const sharedPms =
+      linked.sourceType === 'pms_reservations' ||
+      linked.sourceType === 'reservations';
+    if (!sharedPms && linked.sourceType !== 'bookings') {
+      return { outcome: 'unmapped', reservationIds: [] };
+    }
+    const mapped = await applyMappedGuestUpdate(input, store, fields);
+    return {
+      outcome: mapped === 'updated' ? 'updated' : 'unmapped',
+      reservationIds: [],
+    };
+  }
+
+  const anchor = await store.findAnchorReservation(input);
+  if (!anchor) return { outcome: 'unmapped', reservationIds: [] };
+  const sharedAnchor =
+    anchor.sourceType === 'pms_reservations' ||
+    anchor.sourceType === 'reservations';
+  if (!sharedAnchor) return { outcome: 'unmapped', reservationIds: [] };
+
+  const bootstrap = await store.bootstrapGuestContact({
+    ...input,
+    name: fields.name,
+    email: fields.email,
+    phone: fields.phone,
+  });
+  const reservationIds = bootstrap.reservationIds ?? [];
+  if (bootstrap.outcome === 'unresolved_collision') {
+    return { outcome: 'unresolved', reservationIds };
+  }
+  if (bootstrap.outcome === 'no_reservations') {
+    return { outcome: 'unmapped', reservationIds };
+  }
+
+  const mapped = await applyMappedGuestUpdate(input, store, fields);
+  const firstLink =
+    bootstrap.outcome === 'bootstrapped' || bootstrap.outcome === 'linked';
+  if (mapped === 'updated') {
+    return {
+      outcome: firstLink ? 'bootstrapped' : 'updated',
+      reservationIds: firstLink ? reservationIds : [],
+    };
+  }
+  if (
+    bootstrap.outcome === 'linked' ||
+    bootstrap.outcome === 'bootstrapped' ||
+    bootstrap.outcome === 'already_mapped'
+  ) {
+    return {
+      outcome: firstLink ? 'bootstrapped' : 'updated',
+      reservationIds: firstLink ? reservationIds : [],
+    };
+  }
+  return { outcome: 'unmapped', reservationIds: [] };
+}
+
 /**
- * Updates only an existing mapped contact. Shared PMS guests use their own
- * property-scoped endpoint; native bookers use the canonical native reservation.
+ * Apply PMS guest profile updates and bootstrap unmapped guests when a stay exists.
  */
 export async function syncPmsGuestContact(
   input: GuestSyncContext,
   provider: PmsProvider,
   store: GuestSyncStore = new SupabaseGuestSyncStore()
-): Promise<'updated' | 'unmapped'> {
+): Promise<GuestSyncResult> {
   if (
     !input.externalGuestId ||
     !Number.isFinite(Date.parse(input.occurredAt))
@@ -76,115 +283,48 @@ export async function syncPmsGuestContact(
   }
 
   const linked = await store.findLinkedReservation(input);
-  if (!linked) return 'unmapped';
-
-  const sharedPms =
-    linked.sourceType === 'pms_reservations' ||
-    linked.sourceType === 'reservations';
-  if (!sharedPms && linked.sourceType !== 'bookings') return 'unmapped';
-  let occurredAt = input.occurredAt;
-  let sourceVersion = false;
-  let name: string | null;
-  let email: string | null;
-  let rawPhone: string | null;
-  let explicitlyCleared: boolean;
-  if (sharedPms) {
-    if (!provider.getGuest)
-      throw new PmsGuestSyncError(
-        'Canonical guest endpoint unavailable.',
-        'invalid_guest'
-      );
-    const guest = await provider.getGuest({
-      integration: input.integration,
-      externalPropertyId: input.externalPropertyId,
-      externalGuestId: input.externalGuestId,
-    });
-    if (
-      guest.externalPropertyId !== input.externalPropertyId ||
-      guest.externalId !== input.externalGuestId
-    ) {
-      throw new PmsGuestSyncError('Guest/property mismatch.', 'guest_mismatch');
+  if (linked) {
+    const sharedPms =
+      linked.sourceType === 'pms_reservations' ||
+      linked.sourceType === 'reservations';
+    if (!sharedPms && linked.sourceType !== 'bookings') {
+      return { outcome: 'unmapped', reservationIds: [] };
     }
-    if (guest.updatedAt && Number.isFinite(Date.parse(guest.updatedAt))) {
-      occurredAt = guest.updatedAt;
-      sourceVersion = true;
-    }
-    name = guest.clearedFields.includes('name') ? null : guest.fullName;
-    email = guest.clearedFields.includes('email') ? null : guest.email;
-    explicitlyCleared = guest.clearedFields.includes('phone');
-    rawPhone = explicitlyCleared ? null : guest.phone;
-  } else {
-    const reservation = await provider.getCanonicalReservation({
-      integration: input.integration,
-      externalPropertyId: input.externalPropertyId,
-      externalReservationId: linked.externalId,
-      sourceType: 'bookings',
-    });
-    if (
-      reservation.externalPropertyId !== input.externalPropertyId ||
-      reservation.externalId !== linked.externalId ||
-      reservation.sourceType !== 'bookings' ||
-      reservation.guest.externalId !== input.externalGuestId
-    ) {
-      throw new PmsGuestSyncError(
-        'Canonical guest/reservation/property mismatch.',
-        'guest_mismatch'
-      );
-    }
-    name = reservation.guest.fullName;
-    email = reservation.guest.email;
-    rawPhone = reservation.guest.phone;
-    explicitlyCleared = !rawPhone; // Native booker contact semantics.
   }
-  const normalized = rawPhone ? parseInternationalPhone(rawPhone) : null;
-  const phone = explicitlyCleared ? '' : normalized ? '+' + normalized : null;
-  const updated = await store.updateMappedContact({
-    ...input,
-    occurredAt,
-    ...(sourceVersion ? { sourceVersion: true } : {}),
-    name,
-    email,
-    phone,
-  });
-  return updated ? 'updated' : 'unmapped';
+  let fields: GuestFieldSnapshot;
+  if (linked) {
+    const sharedPms =
+      linked.sourceType === 'pms_reservations' ||
+      linked.sourceType === 'reservations';
+    fields = sharedPms
+      ? await readSharedGuestFields(input, provider)
+      : await readNativeGuestFields(input, provider, linked);
+  } else {
+    fields = await readSharedGuestFields(input, provider);
+  }
+
+  return syncGuestWithFields(input, store, linked, fields);
 }
 
-// Apply an already fetched, property-scoped source snapshot without a second HTTP request.
 export async function applyPmsGuestDelta(
   input: GuestSyncContext,
   guest: PmsGuestDelta,
   store: GuestSyncStore = new SupabaseGuestSyncStore()
-): Promise<'updated' | 'unmapped'> {
+): Promise<GuestSyncResult> {
   if (
     input.accountId !== input.integration.accountId ||
     guest.externalId !== input.externalGuestId ||
     guest.externalPropertyId !== input.externalPropertyId ||
     !Number.isFinite(Date.parse(guest.updatedAt))
-  )
+  ) {
     throw new PmsGuestSyncError(
       'Guest delta scope mismatch.',
       'guest_mismatch'
     );
+  }
   const linked = await store.findLinkedReservation(input);
-  if (
-    !linked ||
-    !['pms_reservations', 'reservations'].includes(linked.sourceType)
-  )
-    return 'unmapped';
-  const normalized = parseInternationalPhone(guest.phone);
-  const updated = await store.updateMappedContact({
-    ...input,
-    occurredAt: guest.updatedAt,
-    sourceVersion: true,
-    name: guest.clearedFields.includes('name') ? null : guest.fullName,
-    email: guest.clearedFields.includes('email') ? null : guest.email,
-    phone: guest.clearedFields.includes('phone')
-      ? ''
-      : normalized
-        ? '+' + normalized
-        : null,
-  });
-  return updated ? 'updated' : 'unmapped';
+  const fields = guestDeltaToFields(input, guest);
+  return syncGuestWithFields(input, store, linked, fields);
 }
 
 export class SupabaseGuestSyncStore implements GuestSyncStore {
@@ -193,7 +333,20 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
   async findLinkedReservation(
     input: GuestSyncContext
   ): Promise<LinkedGuestReservation | null> {
-    const { data, error } = await this.admin
+    return this.loadGuestReservation(input, true);
+  }
+
+  async findAnchorReservation(
+    input: GuestSyncContext
+  ): Promise<LinkedGuestReservation | null> {
+    return this.loadGuestReservation(input, false);
+  }
+
+  private async loadGuestReservation(
+    input: GuestSyncContext,
+    linkedOnly: boolean
+  ): Promise<LinkedGuestReservation | null> {
+    let query = this.admin
       .from('pms_reservations')
       .select('external_reservation_id, metadata')
       .eq('account_id', input.accountId)
@@ -201,19 +354,50 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
       .eq('pms_property_id', input.propertyId)
       .eq('external_guest_id', input.externalGuestId)
       .is('canonical_reservation_id', null)
-      .not('contact_id', 'is', null)
       .order('updated_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(1);
+    if (linkedOnly) query = query.not('contact_id', 'is', null);
+    const { data, error } = await query.maybeSingle();
     if (error)
       throw new PmsGuestSyncError('Guest reservation mapping lookup failed.');
     if (!data?.external_reservation_id) return null;
+    const sourceType =
+      typeof data.metadata?.source_type === 'string'
+        ? data.metadata.source_type
+        : '';
+    return { externalId: data.external_reservation_id, sourceType };
+  }
+
+  async bootstrapGuestContact(
+    input: GuestSyncContext & {
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+    }
+  ): Promise<GuestBootstrapResult> {
+    const { data, error } = await this.admin.rpc(
+      'crm_ensure_pms_guest_contact_v1',
+      {
+        p_account_id: input.accountId,
+        p_integration_id: input.integration.integrationId,
+        p_property_id: input.propertyId,
+        p_external_guest_id: input.externalGuestId,
+        p_name: input.name,
+        p_email: input.email,
+        p_phone: input.phone,
+        p_link_mode: 'auto',
+        p_manual_contact_id: null,
+      }
+    );
+    if (error) throw new PmsGuestSyncError('PMS guest bootstrap failed.');
+    const row = data as Record<string, unknown> | null;
+    const outcome = typeof row?.outcome === 'string' ? row.outcome : 'no_reservations';
     return {
-      externalId: data.external_reservation_id,
-      sourceType:
-        typeof data.metadata?.source_type === 'string'
-          ? data.metadata.source_type
-          : '',
+      outcome: outcome as GuestBootstrapResult['outcome'],
+      contactId: typeof row?.contact_id === 'string' ? row.contact_id : undefined,
+      reservationIds: Array.isArray(row?.reservation_ids)
+        ? (row.reservation_ids as string[])
+        : undefined,
     };
   }
 

@@ -56,6 +56,15 @@ async function resolveAccountId(
   return data.account_id as string;
 }
 
+function isEmbeddedSignupConnection(
+  metadata?: { method?: string; onboarding_mode?: string } | null
+) {
+  return (
+    metadata?.method === 'embedded_signup' ||
+    metadata?.onboarding_mode === 'coexistence'
+  );
+}
+
 // Lazy-initialised service-role client. We need it to detect a
 // phone_number_id already claimed by a *different* user — under RLS,
 // the user's own session can't see other users' rows, so the conflict
@@ -239,8 +248,9 @@ export async function GET(request: Request) {
 /**
  * POST /api/whatsapp/config
  *
- * Saves or updates the WhatsApp config for the authenticated user.
- * Verifies credentials with Meta first, then encrypts and stores.
+ * Saves or updates a manual WhatsApp config for the authenticated user.
+ * Embedded Signup connections are rejected; those hosts reconnect with
+ * Facebook. Verifies credentials with Meta first, then encrypts and stores.
  *
  * Every Meta failure answers `{ error, meta: { code, subcode,
  * fbtrace_id, step, field, message } }` — `error` is the actionable
@@ -366,6 +376,41 @@ export async function POST(request: Request) {
       );
     }
 
+    // Look up the exact existing connection before talking to Meta.
+    // Embedded Signup rows must not be rewritten by the manual
+    // credential form; reconnect belongs on the Facebook path.
+    let existingQuery = supabase
+      .from('whatsapp_config')
+      .select(
+        'id, registered_at, phone_number_id, waba_id, verify_token, onboarding_metadata'
+      )
+      .eq('account_id', accountId);
+    existingQuery = connectionId
+      ? existingQuery.eq('id', connectionId)
+      : existingQuery.eq('phone_number_id', phone_number_id);
+    const { data: existing, error: existingError } =
+      await existingQuery.maybeSingle();
+    if (existingError)
+      return NextResponse.json(
+        { error: 'Failed to validate configuration' },
+        { status: 500 }
+      );
+    if (connectionId && !existing) {
+      return NextResponse.json(
+        { error: 'WhatsApp connection not found' },
+        { status: 404 }
+      );
+    }
+    if (isEmbeddedSignupConnection(existing?.onboarding_metadata)) {
+      return NextResponse.json(
+        {
+          error:
+            'This WhatsApp connection was created with Embedded Signup. Reconnect it with Facebook instead of saving API credentials.',
+        },
+        { status: 409 }
+      );
+    }
+
     // Verify credentials with Meta BEFORE saving
     let phoneInfo;
     try {
@@ -412,46 +457,6 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-    }
-
-    // Look up the exact existing connection. In addition to registration
-    // state, retain its encrypted webhook token when this save does not
-    // intentionally replace it.
-    let existingQuery = supabase
-      .from('whatsapp_config')
-      .select(
-        'id, registered_at, phone_number_id, waba_id, verify_token, onboarding_metadata'
-      )
-      .eq('account_id', accountId);
-    existingQuery = connectionId
-      ? existingQuery.eq('id', connectionId)
-      : existingQuery.eq('phone_number_id', phone_number_id);
-    const { data: existing, error: existingError } =
-      await existingQuery.maybeSingle();
-    if (existingError)
-      return NextResponse.json(
-        { error: 'Failed to validate configuration' },
-        { status: 500 }
-      );
-    if (
-      existing?.onboarding_metadata?.onboarding_mode === 'coexistence' &&
-      (existing.phone_number_id !== phone_number_id ||
-        existing.waba_id !== (waba_id || null))
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            'A WhatsApp Business App connection must keep its phone and business account identity. Use Embedded Signup to connect another number.',
-        },
-        { status: 409 }
-      );
-    }
-
-    if (connectionId && !existing) {
-      return NextResponse.json(
-        { error: 'WhatsApp connection not found' },
-        { status: 404 }
-      );
     }
 
     // Encrypt sensitive tokens before storing.

@@ -194,11 +194,12 @@ export async function POST(request: Request) {
           .eq('account_id', ctx.accountId)
           .maybeSingle();
         if (error || !data) throw new SignupError(404, 'Connection not found.');
-        if (
-          data.connected_at === null &&
-          data.status === 'disconnected' &&
-          data.onboarding_metadata?.method === 'embedded_signup'
-        )
+        if (data.onboarding_metadata?.method !== 'embedded_signup')
+          throw new SignupError(
+            409,
+            'This connection was set up with API credentials. Update those credentials instead of reconnecting with Facebook.'
+          );
+        if (data.connected_at === null && data.status === 'disconnected')
           reconnectId = null;
       }
       const { error: clearError } = await db.rpc(

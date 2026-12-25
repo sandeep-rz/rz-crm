@@ -293,6 +293,72 @@ it('backs off active sync polling across fresh connection snapshots and stops on
   }
 });
 
+it('shows Facebook reconnect only for a disconnected Embedded Signup connection', async () => {
+  h.connections = [
+    {
+      ...row(),
+      status: 'disconnected',
+      onboarding_metadata: {
+        method: 'embedded_signup',
+        onboarding_mode: 'cloud_api',
+        display_phone_number: '+91 97733 92180',
+      },
+    },
+  ];
+  await act(() => root.render(<WhatsAppConfig />));
+  await act(async () => {
+    await (h.cards.at(-1)!.onManage as () => Promise<void>)();
+  });
+  const dialog = host.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('Connection needs attention');
+  expect(dialog?.textContent).toContain(
+    'Reconnect this number to continue messaging.'
+  );
+  expect(dialog?.textContent).toContain('Reconnect WhatsApp');
+  expect(dialog?.textContent).not.toContain('Advanced settings');
+  expect(dialog?.querySelector('details')).toBeNull();
+});
+it('keeps a disconnected manual connection on Advanced settings without Facebook reconnect', async () => {
+  h.connections = [{ ...row(), status: 'disconnected' }];
+  await act(() => root.render(<WhatsAppConfig />));
+  await act(async () => {
+    await (h.cards.at(-1)!.onManage as () => Promise<void>)();
+  });
+  const dialog = host.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('Connection needs attention');
+  expect(dialog?.textContent).toContain(
+    'Update this connection in Advanced settings to continue messaging.'
+  );
+  expect(dialog?.textContent).toContain('Advanced settings');
+  expect(dialog?.textContent).not.toContain('Reconnect WhatsApp');
+  expect(dialog?.textContent).not.toContain('Continue with Facebook');
+});
+it('hides legacy Advanced settings when Manage opens an Embedded Signup connection', async () => {
+  h.connections = [
+    {
+      ...row(),
+      onboarding_metadata: {
+        method: 'embedded_signup',
+        onboarding_mode: 'cloud_api',
+        display_phone_number: '+91 97733 92180',
+        waba_name: 'Rukiye Zara',
+      },
+    },
+  ];
+  await act(() => root.render(<WhatsAppConfig />));
+  await act(async () => {
+    await (h.cards.at(-1)!.onManage as () => Promise<void>)();
+  });
+  const dialog = host.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('Connected to WhatsApp');
+  expect(dialog?.textContent).toContain('Open inbox');
+  expect(dialog?.querySelector('details')).toBeNull();
+  expect(dialog?.textContent).not.toContain('Advanced settings');
+  expect(dialog?.textContent).not.toContain('apiCredentialsTitle');
+  expect(dialog?.textContent).not.toContain('webhookVerifyToken');
+  expect(dialog?.textContent).not.toContain('Live Meta status not checked');
+  expect(dialog?.querySelector('[role="switch"]')).toBeTruthy();
+});
 it('does not offer another connection and opens a simple management dialog', async () => {
   await act(() => root.render(<WhatsAppConfig />));
   expect(

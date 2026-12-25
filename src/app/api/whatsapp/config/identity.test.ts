@@ -4,9 +4,11 @@ const h = vi.hoisted(() => ({
   denied: false,
   limited: false,
   mode: 'coexistence',
+  method: 'embedded_signup' as string | undefined,
   phone: '456',
   waba: '123',
   write: vi.fn(),
+  verify: vi.fn(),
   register: vi.fn(),
   subscribe: vi.fn(),
 }));
@@ -33,7 +35,7 @@ vi.mock('@/lib/auth/account', async (original) => {
 });
 vi.mock('@/lib/whatsapp/encryption', () => ({ encrypt: () => 'encrypted' }));
 vi.mock('@/lib/whatsapp/meta-api', () => ({
-  verifyPhoneNumber: async () => ({ display_phone_number: '15551234567' }),
+  verifyPhoneNumber: h.verify,
   listWabaPhoneNumbers: async () => [{ id: h.phone }],
   registerPhoneNumber: h.register,
   subscribeWabaToApp: h.subscribe,
@@ -78,7 +80,10 @@ vi.mock('@/lib/supabase/server', () => ({
                   waba_id: '123',
                   registered_at: 'past',
                   verify_token: null,
-                  onboarding_metadata: { onboarding_mode: h.mode },
+                  onboarding_metadata: {
+                    onboarding_mode: h.mode,
+                    ...(h.method ? { method: h.method } : {}),
+                  },
                 },
           error: null,
         }),
@@ -117,8 +122,10 @@ beforeEach(() => {
   h.denied = false;
   h.limited = false;
   h.mode = 'coexistence';
+  h.method = 'embedded_signup';
   h.phone = '456';
   h.waba = '123';
+  h.verify.mockResolvedValue({ display_phone_number: '15551234567' });
   h.write.mockImplementation(() => {
     const b = {
       eq: () => b,
@@ -128,26 +135,32 @@ beforeEach(() => {
     return b;
   });
 });
-it('rejects manual replacement of a coexistence phone or WABA before registration or persistence', async () => {
-  for (const [phone, waba] of [
-    ['789', '123'],
-    ['456', '999'],
-  ]) {
+it('rejects manual credential updates on Embedded Signup connections before Meta or persistence', async () => {
+  for (const [mode, phone, waba] of [
+    ['coexistence', '456', '123'],
+    ['coexistence', '789', '123'],
+    ['coexistence', '456', '999'],
+    ['cloud_api', '456', '123'],
+  ] as const) {
+    h.mode = mode;
+    h.method = 'embedded_signup';
     h.phone = phone;
     h.waba = waba;
-    expect((await POST(request())).status).toBe(409);
+    const response = await POST(request());
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error:
+        'This WhatsApp connection was created with Embedded Signup. Reconnect it with Facebook instead of saving API credentials.',
+    });
   }
+  expect(h.verify).not.toHaveBeenCalled();
   expect(h.register).not.toHaveBeenCalled();
   expect(h.subscribe).not.toHaveBeenCalled();
   expect(h.write).not.toHaveBeenCalled();
 });
-it('allows same-identity coexistence credential updates without registration', async () => {
-  expect((await POST(request())).status).toBe(200);
-  expect(h.write).toHaveBeenCalledOnce();
-  expect(h.register).not.toHaveBeenCalled();
-});
 it('preserves standard Cloud API manual replacement and PIN registration', async () => {
   h.mode = 'cloud_api';
+  h.method = undefined;
   h.phone = '789';
   expect((await POST(request())).status).toBe(200);
   expect(h.register).toHaveBeenCalledOnce();

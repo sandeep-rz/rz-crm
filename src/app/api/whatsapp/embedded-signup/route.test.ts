@@ -547,3 +547,37 @@ it('rejects a second workspace connection before inserting an attempt or calling
   expect(h.exchange).not.toHaveBeenCalled();
   expect(h.activate).not.toHaveBeenCalled();
 });
+it('rejects Facebook reconnect for a manual connection', async () => {
+  h.role.mockResolvedValue({
+    userId: 'user',
+    accountId: 'account',
+    supabase: {
+      from: () => {
+        const query = {
+          select: () => query,
+          eq: () => query,
+          maybeSingle: async () => ({
+            data: {
+              id: connection,
+              connected_at: '2026-10-01T00:00:00Z',
+              status: 'disconnected',
+              onboarding_metadata: {},
+            },
+            error: null,
+          }),
+        };
+        return query;
+      },
+    },
+  });
+  const response = await POST(
+    request({ action: 'start', reconnect_id: connection })
+  );
+  expect(response.status).toBe(409);
+  await expect(response.json()).resolves.toMatchObject({
+    error:
+      'This connection was set up with API credentials. Update those credentials instead of reconnecting with Facebook.',
+  });
+  expect(h.rpc).not.toHaveBeenCalled();
+  expect(h.exchange).not.toHaveBeenCalled();
+});

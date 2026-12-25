@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/lib/webhooks/pinned-fetch', () => ({
+  pinnedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}));
 import {
   generateOpenAiCompatible,
   normalizeOpenAiCompatibleBaseUrl,

@@ -777,6 +777,22 @@ export async function DELETE(request: Request) {
       );
     }
 
+    const { data: membership } = await supabase
+      .from('account_members')
+      .select('role')
+      .eq('account_id', accountId)
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (
+      !membership ||
+      (membership.role !== 'admin' && membership.role !== 'owner')
+    ) {
+      return NextResponse.json(
+        { error: 'This action requires the admin role or higher' },
+        { status: 403 }
+      );
+    }
+
     const connectionId = new URL(request.url).searchParams.get('id');
     if (!connectionId) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 });

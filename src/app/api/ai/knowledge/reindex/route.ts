@@ -9,6 +9,7 @@ import { loadEmbeddingsKey } from '@/lib/ai/config';
 import { ingestDocument } from '@/lib/ai/knowledge';
 import { AiError } from '@/lib/ai/types';
 import { getT } from '@/lib/i18n/translate';
+import { supabaseAdmin } from '@/lib/ai/admin-client';
 
 const t = getT('Api');
 
@@ -42,7 +43,7 @@ export async function POST() {
     }
 
     const { key: embeddingsApiKey, corrupt } = await loadEmbeddingsKey(
-      supabase,
+      supabaseAdmin(),
       accountId
     );
     // The whole point of Reindex is usually to backfill embeddings — so

@@ -155,6 +155,15 @@ describe('middleware — every dashboard route requires a session', () => {
   );
 });
 
+it('lets unauthenticated health probes skip the Auth roundtrip', async () => {
+  mockUser = null;
+  const response = await middleware(
+    new NextRequest('https://app.test/api/health')
+  );
+  expect(response.status).toBe(200);
+  expect(authCalls).toBe(0);
+});
+
 it('delegates Inbox send authentication to its existing agent-authorized route once', async () => {
   const response = await middleware(
     new NextRequest('https://app.test/api/whatsapp/send', { method: 'POST' })

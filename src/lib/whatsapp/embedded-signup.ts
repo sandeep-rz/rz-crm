@@ -13,6 +13,7 @@ import {
   type SignupMode,
   signupEligibilityError,
 } from './embedded-signup-context';
+import { metaApiVersion } from './meta-version';
 
 export class SignupError extends Error {
   constructor(
@@ -33,7 +34,7 @@ async function graph(
   path: string,
   token: string,
   init?: RequestInit,
-  version = 'v21.0'
+  version = metaApiVersion()
 ) {
   try {
     const response = await fetch(`${base}/${version}/${path}`, {

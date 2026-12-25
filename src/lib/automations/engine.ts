@@ -42,6 +42,7 @@ import {
 import { isCurrentPmsGuestRecipient } from './pms-guest-recipient';
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive';
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf';
+import { pinnedFetch } from '@/lib/webhooks/pinned-fetch';
 import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
 import { resolveConversationForContact } from '@/lib/whatsapp/resolve-conversation';
 import {
@@ -864,6 +865,24 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
     if (step.step_type === 'wait') {
       const cfg = step.step_config as WaitStepConfig;
       const ms = waitMs(cfg);
+      const waitScopeKey = [
+        args.context.conversation_id ?? '',
+        args.automation.whatsapp_config_id ?? '',
+        args.context.reservation?.reservation_id ?? '',
+      ].join('|');
+      if (args.contactId) {
+        const { error: supersedeError } = await db
+          .from('automation_pending_executions')
+          .update({ status: 'superseded' })
+          .eq('automation_id', args.automation.id)
+          .eq('account_id', args.automation.account_id)
+          .eq('contact_id', args.contactId)
+          .eq('parked_step_id', step.id)
+          .eq('wait_scope_key', waitScopeKey)
+          .eq('status', 'pending');
+        if (supersedeError)
+          throw new Error('could not supersede automation wait');
+      }
       const { error: parkError } = await db
         .from('automation_pending_executions')
         .insert({
@@ -877,6 +896,7 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
           branch: args.branch,
           next_step_position: step.position + 1,
           parked_step_id: step.id,
+          wait_scope_key: waitScopeKey,
           context: args.context,
           run_at: new Date(Date.now() + ms).toISOString(),
           status: 'pending',
@@ -1458,7 +1478,7 @@ async function executeAction(
       const body = cfg.body_template
         ? interpolate(cfg.body_template, args)
         : JSON.stringify(args.context);
-      const res = await fetch(cfg.url, {
+      const res = await pinnedFetch(cfg.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(cfg.headers ?? {}) },
         body,

@@ -169,6 +169,7 @@ export async function setContactTags(
   contactId: string,
   tagNames: string[]
 ): Promise<void> {
+  await assertContactInAccount(db, accountId, contactId);
   await syncContactTags(db, accountId, auditUserId, contactId, tagNames, true);
 }
 
@@ -179,7 +180,27 @@ export async function addContactTags(
   contactId: string,
   tagNames: string[]
 ): Promise<void> {
+  await assertContactInAccount(db, accountId, contactId);
   await syncContactTags(db, accountId, auditUserId, contactId, tagNames, false);
+}
+
+async function assertContactInAccount(
+  db: SupabaseClient,
+  accountId: string,
+  contactId: string
+): Promise<void> {
+  const { data, error } = await db
+    .from('contacts')
+    .select('id')
+    .eq('id', contactId)
+    .eq('account_id', accountId)
+    .maybeSingle();
+  if (error) {
+    throw new ContactError('Failed to verify contact', 500);
+  }
+  if (!data) {
+    throw new ContactError('Contact not found', 404);
+  }
 }
 
 async function syncContactTags(

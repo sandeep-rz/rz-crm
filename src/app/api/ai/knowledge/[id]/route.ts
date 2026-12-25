@@ -13,6 +13,7 @@ import { loadEmbeddingsKey } from '@/lib/ai/config';
 import { ingestDocument, type IngestResult } from '@/lib/ai/knowledge';
 import { AiError } from '@/lib/ai/types';
 import { getT } from '@/lib/i18n/translate';
+import { supabaseAdmin } from '@/lib/ai/admin-client';
 
 const t = getT('Api');
 
@@ -110,7 +111,7 @@ export async function PATCH(request: Request, { params }: Params) {
 
     if (content !== undefined) {
       const { key: embeddingsApiKey, corrupt } = await loadEmbeddingsKey(
-        supabase,
+        supabaseAdmin(),
         accountId
       );
       let ingest: IngestResult;

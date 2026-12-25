@@ -5,9 +5,10 @@ import {
 } from '@/lib/rate-limit';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api';
+import { getMediaUrl, openMediaStream } from '@/lib/whatsapp/meta-api';
 import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
 import { mediaProxyHeaders } from '@/lib/media/proxy-response-headers';
+import { isMetaMediaId } from '@/lib/whatsapp/meta-media-url';
 
 export async function GET(
   request: Request,
@@ -16,7 +17,7 @@ export async function GET(
   try {
     const { mediaId } = await params;
 
-    if (!mediaId) {
+    if (!mediaId || !isMetaMediaId(mediaId)) {
       return NextResponse.json(
         { error: 'Media ID is required' },
         { status: 400 }
@@ -67,16 +68,18 @@ export async function GET(
     // Get the download URL from Meta
     const mediaInfo = await getMediaUrl({ mediaId, accessToken });
 
-    // Download the binary data
-    const { buffer, contentType } = await downloadMedia({
+    const { stream, contentType, contentLength } = await openMediaStream({
       downloadUrl: mediaInfo.url,
       accessToken,
     });
 
-    return new Response(new Uint8Array(buffer), {
-      status: 200,
-      headers: mediaProxyHeaders(mediaId, contentType || mediaInfo.mimeType),
-    });
+    const headers = new Headers(
+      mediaProxyHeaders(mediaId, contentType || mediaInfo.mimeType)
+    );
+    if (contentLength !== null)
+      headers.set('Content-Length', String(contentLength));
+
+    return new Response(stream, { status: 200, headers });
   } catch (error) {
     console.error('Error in WhatsApp media GET:', error);
     return NextResponse.json(

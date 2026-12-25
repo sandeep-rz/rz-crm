@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  identifyMetaWebhookSigner,
   parseAppSecrets,
   verifyMetaWebhookSignature,
   verifyTokenMatches,
@@ -161,5 +162,15 @@ describe('verifyTokenMatches', () => {
   it('does not treat NUL padding as equal', () => {
     expect(verifyTokenMatches('abc', '\0abc')).toBe(false);
     expect(verifyTokenMatches('abc', 'abc\0')).toBe(false);
+  });
+});
+
+describe('identifyMetaWebhookSigner', () => {
+  it('reports a single-app install without other configured secrets', () => {
+    const body = JSON.stringify({ object: 'whatsapp_business_account' });
+    expect(identifyMetaWebhookSigner(body, signedHeader(body))).toEqual({
+      secret: SECRET,
+      hasOtherApps: false,
+    });
   });
 });

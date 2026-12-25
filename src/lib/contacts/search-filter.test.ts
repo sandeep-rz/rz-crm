@@ -16,6 +16,10 @@ describe('sanitizeContactSearch', () => {
     expect(sanitizeContactSearch("O'Brien")).toBe("O'Brien");
     expect(sanitizeContactSearch('"O\'Brien":')).toBe("O'Brien");
   });
+
+  it('keeps combining marks used in decomposed names', () => {
+    expect(sanitizeContactSearch('Jose\u0301')).toBe('Jose\u0301');
+  });
 });
 
 describe('contactSearchFilter', () => {

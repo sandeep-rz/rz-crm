@@ -47,6 +47,18 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
   decrypt: (value: string) => `plain:${value}`,
 }));
 
+vi.mock('@/lib/ai/admin-client', () => ({
+  supabaseAdmin: () => ({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: h.stored, error: null }),
+        }),
+      }),
+    }),
+  }),
+}));
+
 vi.mock('@/lib/ai/validate', () => ({
   validateAiCredentials: async (cfg: {
     provider: string;

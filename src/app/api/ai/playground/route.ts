@@ -12,6 +12,7 @@ import { buildSystemPrompt } from '@/lib/ai/defaults';
 import { latestUserMessage } from '@/lib/ai/query';
 import { AiError, type ChatMessage } from '@/lib/ai/types';
 import { getT } from '@/lib/i18n/translate';
+import { supabaseAdmin } from '@/lib/ai/admin-client';
 
 const t = getT('Api');
 
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const config = await loadAiConfig(supabase, accountId, {
+    const config = await loadAiConfig(supabaseAdmin(), accountId, {
       requireActive: false,
     }).catch((err) => {
       console.error('[ai/playground] loadAiConfig error:', err);

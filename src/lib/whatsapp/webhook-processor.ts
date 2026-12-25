@@ -6,11 +6,13 @@ import { isCoexistenceField } from '@/lib/whatsapp/coexistence-webhook';
 import { createClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { getMediaUrl } from '@/lib/whatsapp/meta-api';
+import { markRegisteredFromInbound } from '@/lib/whatsapp/registration-from-inbound';
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media';
 import { normalizePhone } from '@/lib/whatsapp/phone-utils';
 import {
   hasUsableIdentity,
   identityDisplayName,
+  isPlaceholderContactName,
   resolveInboundIdentity,
   type WaContactPayload,
   type WaIdentity,
@@ -230,6 +232,8 @@ export async function processWebhook(
       const config = configRows[0];
       if (config.waba_id !== entry.id)
         throw new Error('connection_asset_mismatch');
+
+      await markRegisteredFromInbound(supabaseAdmin(), config);
 
       const decryptedAccessToken = decrypt(config.access_token);
 
@@ -1345,7 +1349,9 @@ function contactIdentityPatch(
   // on every inbound message from a contact with no WhatsApp profile
   // name.
   const name = identity.name || identity.waUsername;
-  if (name && name !== existing.name) patch.name = name;
+  if (name && name !== existing.name && isPlaceholderContactName(existing)) {
+    patch.name = name;
+  }
 
   if (identity.waUserId && identity.waUserId !== existing.wa_user_id) {
     patch.wa_user_id = identity.waUserId;

@@ -15,6 +15,7 @@ import {
 import { normalizeStatus } from '@/lib/whatsapp/template-status-normalize';
 import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
 import type { TemplateButton, TemplateSampleValues } from '@/types';
+import { META_API_BASE } from '@/lib/whatsapp/meta-version';
 
 /**
  * Sync message templates from Meta → local message_templates table.
@@ -28,9 +29,6 @@ import type { TemplateButton, TemplateSampleValues } from '@/types';
  * Locally-created templates (no Meta counterpart) are NOT deleted —
  * they remain visible so the user can notice drift and clean up.
  */
-
-const META_API_VERSION = 'v21.0';
-const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`;
 
 interface MetaButton {
   type: string;

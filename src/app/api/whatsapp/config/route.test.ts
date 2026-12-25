@@ -4,10 +4,25 @@ const state = vi.hoisted(() => ({
   authenticated: true,
   accountId: 'workspace-1' as string | null,
   ownedConnection: true,
+  membershipRole: 'admin' as string | null,
   ownershipError: null as { code?: string } | null,
   rpcData: null as string | null,
   rpcError: null as { code?: string; message?: string } | null,
   rpc: vi.fn(),
+}));
+
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: null, error: null }),
+          }),
+        }),
+      }),
+    }),
+  }),
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -36,6 +51,12 @@ vi.mock('@/lib/supabase/server', () => ({
             error: state.ownershipError,
           };
         }
+        if (table === 'account_members') {
+          return {
+            data: state.membershipRole ? { role: state.membershipRole } : null,
+            error: null,
+          };
+        }
         return { data: null, error: null };
       });
       return builder;
@@ -57,6 +78,7 @@ describe('DELETE /api/whatsapp/config', () => {
     state.authenticated = true;
     state.accountId = 'workspace-1';
     state.ownedConnection = true;
+    state.membershipRole = 'admin';
     state.ownershipError = null;
     state.rpcData = null;
     state.rpcError = null;
@@ -91,6 +113,15 @@ describe('DELETE /api/whatsapp/config', () => {
       success: true,
       promoted_connection_id: null,
     });
+  });
+
+  it('rejects a non-admin member before deleting a connection', async () => {
+    state.membershipRole = 'agent';
+
+    const response = await DELETE(request());
+
+    expect(response.status).toBe(403);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it('returns 401 before querying deletion state when unauthenticated', async () => {

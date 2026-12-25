@@ -163,7 +163,11 @@ export async function POST(request: Request) {
         // Roll back the parent flow so a half-cloned template doesn't
         // sit as an empty draft. CASCADE on flow_id removes the
         // (probably zero) nodes too.
-        await admin.from('flows').delete().eq('id', flow.id);
+        await admin
+          .from('flows')
+          .delete()
+          .eq('id', flow.id)
+          .eq('account_id', accountId);
         return NextResponse.json({ error: nodesErr.message }, { status: 500 });
       }
     }

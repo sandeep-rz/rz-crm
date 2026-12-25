@@ -5,6 +5,10 @@ import {
 } from '@/lib/whatsapp/media-header-types';
 import type { TemplatePayload } from '@/lib/whatsapp/template-validators';
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf';
+import {
+  pinnedFetch,
+  ResponseTooLargeError,
+} from '@/lib/webhooks/pinned-fetch';
 
 /**
  * Meta requires an `example.header_handle` (from the Resumable Upload
@@ -58,13 +62,17 @@ export async function ensureMediaHeaderHandle(
   // a manually-pasted public link).
   let res: Response;
   try {
-    res = await fetch(payload.header_media_url, {
-      // Do NOT follow redirects — a public URL could 3xx-bounce to an
-      // internal address, defeating the guard above. Bound the request so
-      // a hung host can't tie up the template-submit handler.
-      redirect: 'manual',
-      signal: AbortSignal.timeout(10_000),
-    });
+    res = await pinnedFetch(
+      payload.header_media_url,
+      {
+        // Do NOT follow redirects — a public URL could 3xx-bounce to an
+        // internal address, defeating the guard above. Bound the request so
+        // a hung host can't tie up the template-submit handler.
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+      },
+      { maxResponseBytes: spec.maxBytes }
+    );
   } catch {
     throw new Error(UNREACHABLE_MESSAGE);
   }
@@ -84,14 +92,19 @@ export async function ensureMediaHeaderHandle(
     );
   }
 
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await res.arrayBuffer());
+  } catch (err) {
+    if (err instanceof ResponseTooLargeError) {
+      throw new Error(
+        `Header ${kind} is larger than ${spec.maxBytes / 1024 / 1024} MB, which is Meta's limit.`
+      );
+    }
+    throw new Error(UNREACHABLE_MESSAGE);
+  }
   if (bytes.byteLength === 0) {
     throw new Error(`Header ${kind} is empty.`);
-  }
-  if (bytes.byteLength > spec.maxBytes) {
-    throw new Error(
-      `Header ${kind} is ${(bytes.byteLength / 1024 / 1024).toFixed(1)} MB — Meta's limit is ${spec.maxBytes / 1024 / 1024} MB.`
-    );
   }
 
   // A sample served without a Content-Type is assumed to be the kind's

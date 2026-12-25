@@ -38,6 +38,10 @@ vi.mock('@/lib/ai/config', () => ({
   loadEmbeddingsKey: async () => ({ key: 'sk-embed', corrupt: h.corrupt }),
 }));
 
+vi.mock('@/lib/ai/admin-client', () => ({
+  supabaseAdmin: () => ({}),
+}));
+
 vi.mock('@/lib/ai/knowledge', () => ({ ingestDocument: h.ingest }));
 
 import { POST } from './route';

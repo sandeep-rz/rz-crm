@@ -8,6 +8,7 @@ import {
   type ProviderArgs,
 } from './shared';
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf';
+import { pinnedFetch } from '@/lib/webhooks/pinned-fetch';
 import { getT } from '@/lib/i18n/translate';
 
 const t = getT('LibErrors');
@@ -128,23 +129,27 @@ export async function generateOpenAiCompatible(
 
   let res: Response;
   try {
-    res = await fetch(endpoint, {
-      method: 'POST',
-      redirect: 'manual',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
+    res = await pinnedFetch(
+      endpoint,
+      {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...mergeConsecutive(messages),
+          ],
+          max_tokens: MAX_OUTPUT_TOKENS,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
       },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          ...mergeConsecutive(messages),
-        ],
-        max_tokens: MAX_OUTPUT_TOKENS,
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+      { allowPrivateHosts: allowedPrivateHosts() }
+    );
   } catch (err) {
     throw toNetworkError(err);
   }

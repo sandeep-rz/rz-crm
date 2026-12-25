@@ -44,6 +44,9 @@ vi.mock('./pms-context', async (original) => ({
       : null,
 }));
 vi.mock('@/lib/webhooks/ssrf', () => ({ isDeliverableUrl: async () => true }));
+vi.mock('@/lib/webhooks/pinned-fetch', () => ({
+  pinnedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}));
 vi.mock('@/lib/whatsapp/meta-template-payload', async (original) => {
   const real =
     await original<typeof import('@/lib/whatsapp/meta-template-payload')>();

@@ -1437,6 +1437,7 @@ describe('nested time wait ordering', () => {
           parent_step_id: 'condition-1',
           next_step_position: 1,
           parked_step_id: 'wait1',
+          wait_scope_key: 'conv1||',
         }),
       })
     );

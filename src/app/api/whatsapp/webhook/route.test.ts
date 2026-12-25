@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+
 import { processWebhook } from '@/lib/whatsapp/webhook-processor';
 
 // Shared, hoisted state the module mocks close over. Reset per test.
@@ -90,6 +93,7 @@ vi.mock('@supabase/supabase-js', () => ({
                       account_id: 'acc-1',
                       user_id: 'user-1',
                       access_token: 'enc',
+                      registered_at: '2026-01-01T00:00:00.000Z',
                       mirror_inbound_media: h.state.mirrorInboundMedia,
                     },
                   ],
@@ -320,6 +324,10 @@ vi.mock('@/lib/contacts/dedupe', () => ({
 
 vi.mock('@/lib/whatsapp/webhook-signature', () => ({
   verifyMetaWebhookSignature: () => true,
+  identifyMetaWebhookSigner: () => ({
+    secret: 'app-secret',
+    hasOtherApps: false,
+  }),
   verifyTokenMatches: (a: string, b: string) => a === b,
 }));
 vi.mock('@/lib/whatsapp/template-webhook', () => ({
@@ -977,6 +985,49 @@ describe('inbound webhook: contact name backfill (#519 regression guard)', () =>
     await runWebhook(TEXT_MESSAGE, [{ wa_id: '15551230000', profile: {} }]);
 
     expect(h.state.contactUpdates).toHaveLength(0);
+  });
+
+  it('keeps a saved name when the WhatsApp profile name differs', async () => {
+    mockFindExistingContact.mockResolvedValue({
+      id: 'contact-1',
+      name: 'Ada (VIP, calls Mondays)',
+      phone: '15551230000',
+    });
+
+    await runWebhook();
+
+    expect(h.state.contactUpdates).toHaveLength(0);
+  });
+
+  it('keeps a saved name while still recording the WhatsApp user id', async () => {
+    mockFindExistingContact.mockResolvedValue({
+      id: 'contact-1',
+      name: 'Ada (VIP, calls Mondays)',
+      phone: '15551230000',
+    });
+
+    await runWebhook(
+      { ...TEXT_MESSAGE, from_user_id: 'US.13491208655302741918' },
+      LEGACY_CONTACTS
+    );
+
+    expect(h.state.contactUpdates).toHaveLength(1);
+    expect(h.state.contactUpdates[0]).toMatchObject({
+      wa_user_id: 'US.13491208655302741918',
+    });
+    expect(h.state.contactUpdates[0]).not.toHaveProperty('name');
+  });
+
+  it('names a contact that only had its phone number as a name', async () => {
+    mockFindExistingContact.mockResolvedValue({
+      id: 'contact-1',
+      name: '+1 555 123 0000',
+      phone: '15551230000',
+    });
+
+    await runWebhook();
+
+    expect(h.state.contactUpdates[0]).toMatchObject({ name: 'Ada' });
   });
 
   it('does adopt a username when that is all Meta gives us', async () => {

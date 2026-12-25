@@ -117,6 +117,20 @@ describe('setContactTags', () => {
     };
     const db = {
       from: (table: string) => {
+        if (table === 'contacts') {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: { id: 'c1' },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
         expect(table).toBe('contact_tags');
         return builder;
       },

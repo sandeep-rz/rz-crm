@@ -62,7 +62,7 @@ export async function POST(
   // Ownership via RLS — caller's client.
   const { data: existing } = await supabase
     .from('flows')
-    .select('id')
+    .select('id, account_id')
     .eq('id', id)
     .maybeSingle();
   if (!existing) {
@@ -78,6 +78,7 @@ export async function POST(
         .from('flows')
         .select('name, trigger_type, trigger_config, entry_node_id')
         .eq('id', id)
+        .eq('account_id', existing.account_id)
         .maybeSingle(),
       admin
         .from('flow_nodes')
@@ -119,6 +120,7 @@ export async function POST(
     .from('flows')
     .update({ status, updated_at: new Date().toISOString() })
     .eq('id', id)
+    .eq('account_id', existing.account_id)
     .select()
     .maybeSingle();
   if (error) {

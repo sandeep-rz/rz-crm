@@ -72,6 +72,18 @@ vi.mock('@/lib/ai/embeddings', () => ({
   embedTexts: async () => [],
 }));
 
+vi.mock('@/lib/ai/admin-client', () => ({
+  supabaseAdmin: () => ({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: h.stored, error: null }),
+        }),
+      }),
+    }),
+  }),
+}));
+
 import { POST } from './route';
 import { __resetRateLimitForTests } from '@/lib/rate-limit';
 

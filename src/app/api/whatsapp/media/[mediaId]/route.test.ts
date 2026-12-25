@@ -6,6 +6,8 @@ const h = vi.hoisted(() => ({
   downloadContentType: 'image/jpeg',
   metaMimeType: 'image/jpeg',
   rateLimitOk: true,
+  contentLength: 3 as number | null,
+  openError: null as Error | null,
 }));
 
 vi.mock('next/server', () => ({
@@ -67,10 +69,14 @@ vi.mock('@/lib/whatsapp/meta-api', () => ({
     mimeType: h.metaMimeType,
     fileSize: 3,
   }),
-  downloadMedia: async () => ({
-    buffer: Buffer.from('abc'),
-    contentType: h.downloadContentType,
-  }),
+  openMediaStream: async () => {
+    if (h.openError) throw h.openError;
+    return {
+      stream: new Response('abc').body,
+      contentType: h.downloadContentType,
+      contentLength: h.contentLength,
+    };
+  },
 }));
 
 import { GET } from './route';
@@ -87,6 +93,8 @@ beforeEach(() => {
   h.downloadContentType = 'image/jpeg';
   h.metaMimeType = 'image/jpeg';
   h.rateLimitOk = true;
+  h.contentLength = 3;
+  h.openError = null;
 });
 
 describe('GET /api/whatsapp/media/[mediaId]', () => {
@@ -101,6 +109,14 @@ describe('GET /api/whatsapp/media/[mediaId]', () => {
     );
     expect(await res.text()).toBe('abc');
   });
+
+  it.each(['me', '123%2F..%2Fme', 'abc'])(
+    'rejects the non-numeric media id %s',
+    async (id) => {
+      const res = await call(id);
+      expect(res.status).toBe(400);
+    }
+  );
 
   it('forces a customer-sent HTML document to download', async () => {
     h.downloadContentType = 'text/html; charset=utf-8';
@@ -146,5 +162,27 @@ describe('GET /api/whatsapp/media/[mediaId]', () => {
     h.accountId = null;
     const res = await call();
     expect(res.status).toBe(403);
+  });
+
+  it('streams the body and forwards the declared length', async () => {
+    const res = await call();
+    expect(res.body).toBeInstanceOf(ReadableStream);
+    expect(res.headers.get('content-length')).toBe('3');
+    expect(await res.text()).toBe('abc');
+  });
+
+  it('omits Content-Length when Meta did not declare one', async () => {
+    h.contentLength = null;
+    const res = await call();
+    expect(res.headers.get('content-length')).toBeNull();
+    expect(await res.text()).toBe('abc');
+  });
+
+  it('returns a generic 500 without the upstream error text', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.openError = new Error('Media exceeds 104857600 bytes');
+    const res = await call();
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('104857600');
   });
 });

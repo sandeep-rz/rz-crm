@@ -10,6 +10,10 @@ export async function middleware(request: NextRequest) {
   ) {
     return NextResponse.next({ request });
   }
+  // Health probes are unauthenticated and must not depend on a session.
+  if (request.method === 'GET' && request.nextUrl.pathname === '/api/health') {
+    return NextResponse.next({ request });
+  }
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(

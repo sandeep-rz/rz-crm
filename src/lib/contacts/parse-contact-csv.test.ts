@@ -88,4 +88,20 @@ describe('parseContactCsv', () => {
       ],
     });
   });
+
+  it('accepts Excel UTF-8 CSV with a BOM and semicolon delimiters', () => {
+    const csv = `\uFEFFphone;name\n+15551234567;Alice`;
+    expect(parseContactCsv(csv)).toMatchObject({
+      hasPhoneColumn: true,
+      rows: [{ phone: '+15551234567', name: 'Alice' }],
+    });
+  });
+
+  it('accepts tab-delimited exports', () => {
+    const csv = `phone\tname\n+15551234567\tAlice`;
+    expect(parseContactCsv(csv).rows[0]).toMatchObject({
+      phone: '+15551234567',
+      name: 'Alice',
+    });
+  });
 });

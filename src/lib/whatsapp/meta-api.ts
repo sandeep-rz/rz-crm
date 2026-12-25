@@ -12,9 +12,8 @@ import { acquireMetaSend } from './send-policy';
  */
 
 import { isBusinessScopedUserId } from './wa-identity';
-
-const META_API_VERSION = 'v26.0';
-const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`;
+import { isMetaMediaId, parseMetaMediaUrl } from './meta-media-url';
+import { META_API_BASE } from './meta-version';
 
 export interface MetaSendResult {
   messageId: string;
@@ -177,6 +176,56 @@ export interface VerifyPhoneNumberArgs {
  * Verify a Meta phone number ID by fetching its public metadata
  * (display_phone_number, verified_name, quality_rating).
  */
+export type AppSecretOwnership = 'owner' | 'not_owner' | 'unknown';
+
+const APP_SECRET_CHECK_TIMEOUT_MS = 10_000;
+const META_INVALID_TOKEN_CODE = 190;
+
+async function fetchAppIdOfToken(accessToken: string): Promise<string | null> {
+  const response = await fetch(`${META_API_BASE}/app?fields=id`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(APP_SECRET_CHECK_TIMEOUT_MS),
+  });
+  if (!response.ok) return null;
+  const app = (await response.json()) as { id?: unknown };
+  return typeof app.id === 'string' ? app.id : null;
+}
+
+async function inspectTokenAsApp(args: {
+  appId: string;
+  appSecret: string;
+  accessToken: string;
+}): Promise<AppSecretOwnership> {
+  const { appId, appSecret, accessToken } = args;
+  const params = new URLSearchParams({ input_token: accessToken });
+  const response = await fetch(`${META_API_BASE}/debug_token?${params}`, {
+    headers: { Authorization: `Bearer ${appId}|${appSecret}` },
+    signal: AbortSignal.timeout(APP_SECRET_CHECK_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    const error = await readMetaError(
+      response,
+      `Meta API error: ${response.status}`
+    );
+    return error.code === META_INVALID_TOKEN_CODE ? 'not_owner' : 'unknown';
+  }
+  const inspection = (await response.json()) as { data?: { app_id?: unknown } };
+  return inspection.data?.app_id === appId ? 'owner' : 'unknown';
+}
+
+export async function checkAppSecretOwnsToken(args: {
+  accessToken: string;
+  appSecret: string;
+}): Promise<AppSecretOwnership> {
+  try {
+    const appId = await fetchAppIdOfToken(args.accessToken);
+    if (!appId) return 'unknown';
+    return await inspectTokenAsApp({ ...args, appId });
+  } catch {
+    return 'unknown';
+  }
+}
+
 export async function verifyPhoneNumber(
   args: VerifyPhoneNumberArgs
 ): Promise<MetaPhoneInfo> {
@@ -1323,6 +1372,7 @@ export async function getMediaUrl(
   args: GetMediaUrlArgs
 ): Promise<{ url: string; mimeType: string; fileSize: number | null }> {
   const { mediaId, accessToken } = args;
+  if (!isMetaMediaId(mediaId)) throw new Error('Invalid Meta media id');
   const response = await fetch(`${META_API_BASE}/${mediaId}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -1344,6 +1394,86 @@ export async function getMediaUrl(
 export interface DownloadMediaArgs {
   downloadUrl: string;
   accessToken: string;
+  maxBytes?: number;
+}
+
+export const META_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
+const META_MEDIA_TIMEOUT_MS = 60_000;
+const META_MEDIA_STREAM_TIMEOUT_MS = 10 * 60_000;
+const META_MEDIA_MAX_REDIRECTS = 3;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export class MediaTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`Media exceeds ${maxBytes} bytes`);
+    this.name = 'MediaTooLargeError';
+  }
+}
+
+function declaredContentLength(response: Response): number | null {
+  const header = response.headers.get('content-length');
+  if (header === null || header.trim() === '') return null;
+  const length = Number(header);
+  return Number.isSafeInteger(length) && length >= 0 ? length : null;
+}
+
+async function readBodyCapped(
+  response: Response,
+  maxBytes: number
+): Promise<Buffer> {
+  const declared = declaredContentLength(response);
+  if (declared !== null && declared > maxBytes) {
+    await response.body?.cancel();
+    throw new MediaTooLargeError(maxBytes);
+  }
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new MediaTooLargeError(maxBytes);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function fetchMetaMedia(
+  downloadUrl: string,
+  accessToken: string,
+  signal: AbortSignal
+): Promise<Response> {
+  let url = parseMetaMediaUrl(downloadUrl);
+  for (let redirects = 0; ; redirects++) {
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      redirect: 'manual',
+      signal,
+    });
+    if (REDIRECT_STATUSES.has(response.status)) {
+      const location = response.headers.get('location');
+      await response.body?.cancel();
+      if (!location || redirects >= META_MEDIA_MAX_REDIRECTS) {
+        throw new Error('Media download redirect could not be followed');
+      }
+      url = parseMetaMediaUrl(location, url.toString());
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Media download failed: ${response.status}`);
+    }
+    return response;
+  }
+}
+
+function mediaContentType(response: Response): string {
+  return response.headers.get('content-type') || 'application/octet-stream';
 }
 
 /**
@@ -1353,15 +1483,74 @@ export interface DownloadMediaArgs {
 export async function downloadMedia(
   args: DownloadMediaArgs
 ): Promise<{ buffer: Buffer; contentType: string }> {
-  const { downloadUrl, accessToken } = args;
-  const response = await fetch(downloadUrl, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+  const { accessToken, maxBytes = META_MEDIA_MAX_BYTES } = args;
+  const signal = AbortSignal.timeout(META_MEDIA_TIMEOUT_MS);
+  const response = await fetchMetaMedia(args.downloadUrl, accessToken, signal);
+  const buffer = await readBodyCapped(response, maxBytes);
+  return { buffer, contentType: mediaContentType(response) };
+}
+
+export interface MediaStream {
+  stream: ReadableStream<Uint8Array>;
+  contentType: string;
+  contentLength: number | null;
+}
+
+function capStreamBytes(
+  maxBytes: number
+): TransformStream<Uint8Array, Uint8Array> {
+  let total = 0;
+  return new TransformStream({
+    transform(chunk, controller) {
+      total += chunk.byteLength;
+      if (total > maxBytes) {
+        controller.error(new MediaTooLargeError(maxBytes));
+        return;
+      }
+      controller.enqueue(chunk);
+    },
   });
-  if (!response.ok) {
-    throw new Error(`Media download failed: ${response.status}`);
+}
+
+export async function openMediaStream(
+  args: DownloadMediaArgs
+): Promise<MediaStream> {
+  const { accessToken, maxBytes = META_MEDIA_MAX_BYTES } = args;
+  const headersDeadline = new AbortController();
+  const signal = AbortSignal.any([
+    AbortSignal.timeout(META_MEDIA_STREAM_TIMEOUT_MS),
+    headersDeadline.signal,
+  ]);
+  const headersTimer = setTimeout(
+    () =>
+      headersDeadline.abort(
+        new DOMException('Media download timed out', 'TimeoutError')
+      ),
+    META_MEDIA_TIMEOUT_MS
+  );
+
+  let response: Response;
+  try {
+    response = await fetchMetaMedia(args.downloadUrl, accessToken, signal);
+  } finally {
+    clearTimeout(headersTimer);
   }
-  const contentType =
-    response.headers.get('content-type') || 'application/octet-stream';
-  const buffer = Buffer.from(await response.arrayBuffer());
-  return { buffer, contentType };
+
+  const declared = declaredContentLength(response);
+  if (declared !== null && declared > maxBytes) {
+    await response.body?.cancel();
+    throw new MediaTooLargeError(maxBytes);
+  }
+
+  const body =
+    response.body ??
+    new ReadableStream<Uint8Array>({
+      start: (controller) => controller.close(),
+    });
+
+  return {
+    stream: body.pipeThrough(capStreamBytes(maxBytes)),
+    contentType: mediaContentType(response),
+    contentLength: response.headers.has('content-encoding') ? null : declared,
+  };
 }

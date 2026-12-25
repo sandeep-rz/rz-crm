@@ -11,6 +11,33 @@ vi.mock('@/lib/webhooks/ssrf', () => ({
   isDeliverableUrl: vi.fn(async () => true),
 }));
 
+vi.mock('@/lib/webhooks/pinned-fetch', () => {
+  class ResponseTooLargeError extends Error {
+    constructor(readonly maxBytes: number) {
+      super('too large');
+    }
+  }
+  return {
+    ResponseTooLargeError,
+    pinnedFetch: async (
+      url: string,
+      init: RequestInit,
+      { maxResponseBytes = 0 } = {}
+    ) => {
+      const res = await globalThis.fetch(url, init);
+      const { arrayBuffer } = res;
+      res.arrayBuffer = async () => {
+        const bytes = await arrayBuffer.call(res);
+        if (maxResponseBytes && bytes.byteLength > maxResponseBytes) {
+          throw new ResponseTooLargeError(maxResponseBytes);
+        }
+        return bytes;
+      };
+      return res;
+    },
+  };
+});
+
 import { ensureMediaHeaderHandle } from './template-header-handle';
 import { uploadResumableMedia } from './meta-api';
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf';
@@ -238,7 +265,7 @@ describe('ensureMediaHeaderHandle', () => {
         vi.fn(async () => mediaResponse('application/pdf', 101 * MB))
       );
       await expect(ensureMediaHeaderHandle(doc(), 'tok')).rejects.toThrow(
-        /Header document is 101\.0 MB — Meta's limit is 100 MB/
+        /Header document is larger than 100 MB, which is Meta's limit/
       );
       expect(uploadResumableMedia).not.toHaveBeenCalled();
     });

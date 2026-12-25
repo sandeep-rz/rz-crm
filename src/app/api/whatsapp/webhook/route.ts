@@ -2,9 +2,10 @@ import { NextResponse, after } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
 import {
-  verifyMetaWebhookSignature,
+  identifyMetaWebhookSigner,
   verifyTokenMatches,
 } from '@/lib/whatsapp/webhook-signature';
+import { deliveryAllowedForEnvelope } from '@/lib/whatsapp/app-binding';
 import { readCappedBody } from '@/lib/whatsapp/webhook-body';
 import {
   captureWhatsAppDelivery,
@@ -120,12 +121,11 @@ export async function POST(request: Request) {
   const rawBody = await readCappedBody(request);
   if (rawBody === null)
     return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
-  if (
-    !verifyMetaWebhookSignature(
-      rawBody,
-      request.headers.get('x-hub-signature-256')
-    )
-  )
+  const signer = identifyMetaWebhookSigner(
+    rawBody,
+    request.headers.get('x-hub-signature-256')
+  );
+  if (!signer)
     return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
   let body: unknown;
   try {
@@ -134,6 +134,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
   try {
+    if (!(await deliveryAllowedForEnvelope(supabaseAdmin(), body, signer))) {
+      return NextResponse.json({ status: 'received' }, { status: 200 });
+    }
     await captureWhatsAppDelivery(supabaseAdmin(), body);
   } catch {
     return NextResponse.json(

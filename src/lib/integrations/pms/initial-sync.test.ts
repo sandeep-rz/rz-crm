@@ -111,6 +111,9 @@ class ReservationStore implements PmsReservationSyncStore {
   async createContact(): Promise<never> {
     throw new Error('No contact should be created for null guest data.');
   }
+  async assignPmsGuestTag(): Promise<never> {
+    throw new Error('No Guest tag should be assigned for null guest data.');
+  }
   async enrichContact(input: { contact: PmsContactRecord }) {
     return input.contact;
   }

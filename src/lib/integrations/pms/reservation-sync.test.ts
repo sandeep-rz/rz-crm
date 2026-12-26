@@ -59,6 +59,7 @@ class MemoryStore implements PmsReservationSyncStore {
   >();
   nextContact = 1;
   nextReservation = 1;
+  guestTagged = new Set<string>();
   constructor(overrides: Partial<MemoryStore> = {}) {
     Object.assign(this, overrides);
   }
@@ -102,6 +103,10 @@ class MemoryStore implements PmsReservationSyncStore {
     };
     this.contacts.push(contact);
     return { contact, created: true };
+  }
+  async assignPmsGuestTag(input: { accountId: string; contactId: string }) {
+    void input.accountId;
+    this.guestTagged.add(input.contactId);
   }
   async enrichContact(input: {
     accountId: string;
@@ -243,6 +248,18 @@ describe('syncPmsReservation contact and projection pipeline', () => {
     );
     expect(result.contactId).toBe('contact-phone');
     expect(db.mappings.get('integration-a:guest-a')).toBe('contact-phone');
+    expect(db.guestTagged.size).toBe(0);
+  });
+
+  it('assigns a Guest tag when a reservation creates a new contact', async () => {
+    const db = store();
+    const result = await syncPmsReservation(
+      { accountId: 'account-a', integration, property, reservation },
+      db
+    );
+    expect(result.contactCreated).toBe(true);
+    expect(result.contactId).toBe('contact-1');
+    expect([...db.guestTagged]).toEqual(['contact-1']);
   });
 
   it('falls back to safe email and never matches by name', async () => {

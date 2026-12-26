@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { schedulePmsAutomationsAfterGuestResolved } from '@/lib/integrations/pms/guest-link-scheduler';
+import { assignPmsReservationGuestTag } from '@/lib/integrations/pms/guest-tag';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
 
 interface GuestLinkBody {
@@ -65,6 +66,17 @@ export async function POST(
         );
       }
       contactId = created.id as string;
+      try {
+        await assignPmsReservationGuestTag(supabaseAdmin(), {
+          accountId,
+          contactId,
+        });
+      } catch {
+        return NextResponse.json(
+          { error: 'Could not tag the new reservation contact as Guest.' },
+          { status: 500 }
+        );
+      }
     }
 
     if (!contactId) {

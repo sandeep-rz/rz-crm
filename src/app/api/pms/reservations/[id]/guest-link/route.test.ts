@@ -108,6 +108,61 @@ describe('POST /api/pms/reservations/[id]/guest-link', () => {
       accountId: 'acct-1',
       reservationIds: ['res-1', 'res-2'],
     });
+    expect(mocks.rpc).not.toHaveBeenCalledWith(
+      'crm_assign_pms_guest_tag_v1',
+      expect.anything()
+    );
+  });
+
+  it('assigns a Guest tag when creating a contact for the reservation', async () => {
+    const db = queryDb({
+      reservation: { id: 'res-1' },
+      contact: { id: 'contact-new' },
+    });
+    mocks.requireRole.mockResolvedValue({
+      supabase: db,
+      accountId: 'acct-1',
+      userId: 'user-1',
+    });
+    mocks.rpc
+      .mockResolvedValueOnce({ data: 'tag-guest', error: null })
+      .mockResolvedValueOnce({
+        data: {
+          outcome: 'linked',
+          contact_id: 'contact-new',
+          reservation_ids: ['res-1'],
+        },
+        error: null,
+      });
+
+    const res = await POST(
+      new Request('https://app.test/api/pms/reservations/res-1/guest-link', {
+        method: 'POST',
+        body: JSON.stringify({
+          create_contact: true,
+          name: 'New Guest',
+          phone: '+14155550123',
+        }),
+      }),
+      { params: Promise.resolve({ id: 'res-1' }) }
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenNthCalledWith(
+      1,
+      'crm_assign_pms_guest_tag_v1',
+      {
+        p_account_id: 'acct-1',
+        p_contact_id: 'contact-new',
+      }
+    );
+    expect(mocks.rpc).toHaveBeenNthCalledWith(
+      2,
+      'crm_link_pms_reservation_guest_v1',
+      expect.objectContaining({
+        p_contact_id: 'contact-new',
+      })
+    );
   });
 
   it('rejects a reservation outside the current workspace', async () => {

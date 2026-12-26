@@ -7,6 +7,7 @@ import {
   parseInternationalPhone,
 } from '@/lib/whatsapp/phone-utils';
 
+import { assignPmsReservationGuestTag } from './guest-tag';
 import type { PmsIntegrationContext, PmsReservation } from './provider';
 
 // Native and PMS keys stay byte-for-byte compatible. A commercial parent
@@ -76,6 +77,10 @@ export interface PmsReservationSyncStore {
     name: string | null;
     email: string | null;
   }): Promise<{ contact: PmsContactRecord; created: boolean }>;
+  assignPmsGuestTag(input: {
+    accountId: string;
+    contactId: string;
+  }): Promise<void>;
   enrichContact(input: {
     accountId: string;
     contact: PmsContactRecord;
@@ -270,6 +275,12 @@ async function resolveContact(
     });
     contact = result.contact;
     created = result.created;
+    if (created) {
+      await store.assignPmsGuestTag({
+        accountId: input.accountId,
+        contactId: contact.id,
+      });
+    }
   }
 
   if (contact) {
@@ -652,6 +663,14 @@ export class SupabasePmsReservationSyncStore implements PmsReservationSyncStore 
       throw new PmsReservationSyncError('Contact creation failed.');
     }
     return { contact: data as PmsContactRecord, created: true };
+  }
+
+  async assignPmsGuestTag(input: { accountId: string; contactId: string }) {
+    try {
+      await assignPmsReservationGuestTag(this.admin, input);
+    } catch {
+      throw new PmsReservationSyncError('Guest tag assignment failed.');
+    }
   }
 
   async enrichContact(input: {

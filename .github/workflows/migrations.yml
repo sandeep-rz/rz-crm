@@ -78,3 +78,11 @@ jobs:
       - name: Run commercial canonical reservation regression
         run: |
           docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/commercial_reservation_projection.sql
+
+      - name: Run PMS reservation Guest tag regression
+        run: |
+          docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/pms_reservation_guest_tag.sql
+
+      - name: Run contact delete reservation unlink regression
+        run: |
+          docker exec -i supabase_db_wacrm psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/contact_delete_unlink_pms_reservations.sql

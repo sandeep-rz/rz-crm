@@ -271,6 +271,8 @@ class MemoryReservationStore implements PmsReservationSyncStore {
     return { contact, created: true };
   }
 
+  async assignPmsGuestTag() {}
+
   async enrichContact(input: {
     accountId: string;
     contact: PmsContactRecord;

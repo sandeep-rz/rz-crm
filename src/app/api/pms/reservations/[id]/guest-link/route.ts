@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
-import { requireRole } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/automations/admin-client';
+import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { schedulePmsAutomationsAfterGuestResolved } from '@/lib/integrations/pms/guest-link-scheduler';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
 
@@ -25,6 +26,25 @@ export async function POST(
     const phoneRaw = body.phone?.trim() || '';
     const normalized = phoneRaw ? parseInternationalPhone(phoneRaw) : null;
     const phone = normalized ? `+${normalized}` : phoneRaw || null;
+
+    const { data: reservation, error: reservationError } = await supabase
+      .from('pms_reservations')
+      .select('id')
+      .eq('id', reservationId)
+      .eq('account_id', accountId)
+      .maybeSingle();
+    if (reservationError) {
+      return NextResponse.json(
+        { error: 'Could not load reservation.' },
+        { status: 500 }
+      );
+    }
+    if (!reservation) {
+      return NextResponse.json(
+        { error: 'Reservation not found' },
+        { status: 404 }
+      );
+    }
 
     if (!contactId && body.create_contact) {
       const { data: created, error: createError } = await supabase
@@ -54,7 +74,25 @@ export async function POST(
       );
     }
 
-    const { data, error } = await supabase.rpc(
+    const { data: contact, error: contactError } = await supabase
+      .from('contacts')
+      .select('id')
+      .eq('id', contactId)
+      .eq('account_id', accountId)
+      .maybeSingle();
+    if (contactError) {
+      return NextResponse.json(
+        { error: 'Could not load contact.' },
+        { status: 500 }
+      );
+    }
+    if (!contact) {
+      return NextResponse.json({ error: 'Contact not found' }, { status: 404 });
+    }
+
+    // Reservation rows are SELECT-only for authenticated users. The link RPC
+    // locks and updates those rows, so the authorized route uses service role.
+    const { data, error } = await supabaseAdmin().rpc(
       'crm_link_pms_reservation_guest_v1',
       {
         p_account_id: accountId,
@@ -92,9 +130,6 @@ export async function POST(
       reservation_ids: reservationIds,
     });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'Guest link failed.';
-    const status = message.includes('role') ? 403 : 401;
-    return NextResponse.json({ error: message }, { status });
+    return toErrorResponse(error);
   }
 }

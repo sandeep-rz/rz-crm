@@ -143,7 +143,8 @@ async function readNativeGuestFields(
     reservation.externalPropertyId !== input.externalPropertyId ||
     reservation.externalId !== linked.externalId ||
     reservation.sourceType !== 'bookings' ||
-    reservation.guest.externalId !== input.externalGuestId
+    (reservation.guest.externalId !== input.externalGuestId &&
+      !reservation.retiredGuestIds?.includes(input.externalGuestId))
   ) {
     throw new PmsGuestSyncError(
       'Canonical guest/reservation/property mismatch.',

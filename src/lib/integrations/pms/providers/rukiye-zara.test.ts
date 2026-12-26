@@ -142,6 +142,29 @@ describe('Rukiye Zara PMS provider adapter', () => {
     expect(result.externalId).toBe('res-1');
   });
 
+  it('accepts marketplace aliases on a native reservation with a PMS guest id', async () => {
+    const guestId = '00000000-0000-4000-8000-000000000004';
+    const retired = '00000000-0000-4000-8000-000000000005';
+    const result = await providerFor({
+      contract_version: 'v2',
+      data: {
+        kind: 'native',
+        reservation: {
+          ...reservation,
+          guest: { ...reservation.guest, external_guest_id: guestId },
+          retired_guest_ids: [retired],
+        },
+      },
+    }).getCanonicalReservation({
+      integration: {} as never,
+      sourceType: 'bookings',
+      externalPropertyId: '22008',
+      externalReservationId: 'res-1',
+    });
+    expect(result.guest.externalId).toBe(guestId);
+    expect(result.retiredGuestIds).toEqual([retired]);
+  });
+
   it('does not accept an obsolete room source selector', async () => {
     await expect(
       providerFor({}).getCanonicalReservation({
@@ -349,6 +372,28 @@ describe('canonical parent contract', () => {
       ).toThrow(PmsProviderError);
     }
   );
+  it('keeps Direct Website as the channel of a booking from the host own domain', () => {
+    const mapped = canonicalReservationFrom({
+      kind: 'pms',
+      reservation: {
+        ...parent,
+        source_type: 'pms_booking',
+        channel_code: 'Direct Website',
+        canonical_channel_name: 'Direct Website',
+        channel_name: 'Direct Website',
+        total_amount: 4200,
+        paid_amount: 4200,
+        balance_due: 0,
+        payment_status: 'paid',
+      },
+    });
+    expect(mapped.channel).toEqual({
+      code: 'Direct Website',
+      name: 'Direct Website',
+    });
+    expect(mapped.sourceType).toBe('pms_reservations');
+    expect(mapped.financial.paidAmount).toBe(4200);
+  });
   it('keeps guest identity resolved when phone is explicitly cleared', () => {
     const mapped = canonicalReservationFrom({
       kind: 'pms',

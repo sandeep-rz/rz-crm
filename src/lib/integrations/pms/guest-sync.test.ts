@@ -189,6 +189,23 @@ describe('PMS guest.updated contact sync', () => {
     });
   });
 
+  it('accepts a stored marketplace guest id after the native stay moves to the PMS guest', async () => {
+    const h = harness();
+    h.findLinkedReservation.mockResolvedValue({
+      externalId: 'reservation-1',
+      sourceType: 'bookings',
+    });
+    h.getCanonicalReservation.mockResolvedValue({
+      ...fixture(),
+      guest: { ...fixture().guest, externalId: 'pms-guest' },
+      retiredGuestIds: [ctx.externalGuestId],
+    });
+    await expect(
+      syncPmsGuestContact(ctx, h.provider, h.store)
+    ).resolves.toMatchObject({ outcome: 'updated' });
+    expect(h.updateMappedContact).toHaveBeenCalled();
+  });
+
   it('does not bootstrap when no reservation exists for the guest', async () => {
     const h = harness();
     h.findLinkedReservation.mockResolvedValue(null as never);

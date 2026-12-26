@@ -334,14 +334,17 @@ export async function syncPmsReservation(
     });
   let existing = await lookup();
   const registerAliases = async () => {
+    const canonicalGuest =
+      input.reservation.sourceType === 'pms_reservations' ||
+      input.reservation.sourceType === 'reservations';
+    const nativeGuest = input.reservation.sourceType === 'bookings';
     if (
-      (input.reservation.sourceType !== 'pms_reservations' &&
-        input.reservation.sourceType !== 'reservations') ||
+      (!canonicalGuest && !nativeGuest) ||
       !input.reservation.retiredGuestIds?.length
     )
       return;
     if (
-      input.reservation.guestResolution !== 'resolved' ||
+      (canonicalGuest && input.reservation.guestResolution !== 'resolved') ||
       !input.reservation.guest.externalId ||
       !store.registerGuestAliases
     )
@@ -392,6 +395,8 @@ export async function syncPmsReservation(
       await registerEqualVersionAliases(existing);
       return staleResult(existing);
     }
+    await registerAliases();
+  } else {
     await registerAliases();
   }
   const contact =

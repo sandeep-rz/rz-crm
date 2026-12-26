@@ -42,6 +42,29 @@ const identifier = (value: unknown, label: string): string => {
     return String(value);
   return stringValue(value, label)!;
 };
+const guestUuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function retiredGuestIdsFrom(
+  value: unknown,
+  guestId: string | null,
+  resolved: boolean
+): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.length > 1000 ||
+    value.some(
+      (id) => typeof id !== 'string' || !guestUuid.test(id) || id === guestId
+    ) ||
+    new Set(value).size !== value.length ||
+    (value.length > 0 && (!resolved || !guestId || !guestUuid.test(guestId)))
+  )
+    throw new PmsProviderError(
+      'invalid_response',
+      'Invalid retired guest identities.'
+    );
+  return value as string[];
+}
 const numberValue = (
   value: unknown,
   label: string,
@@ -98,6 +121,12 @@ function reservationFrom(value: unknown): PmsReservation {
   const occupancy = record(item.occupancy);
   const channel = record(item.channel);
   const financial = record(item.financial);
+  const guestId = nullableString(guest.external_guest_id);
+  const retired = retiredGuestIdsFrom(
+    item.retired_guest_ids,
+    guestId,
+    guestId !== null
+  );
   return {
     externalId: stringValue(item.id, 'reservation id')!,
     sourceType: 'bookings',
@@ -109,7 +138,7 @@ function reservationFrom(value: unknown): PmsReservation {
     checkIn: nullableString(item.check_in),
     checkOut: nullableString(item.check_out),
     guest: {
-      externalId: nullableString(guest.external_guest_id),
+      externalId: guestId,
       fullName: nullableString(guest.full_name),
       email: nullableString(guest.email),
       phone: nullableString(guest.phone),
@@ -134,6 +163,7 @@ function reservationFrom(value: unknown): PmsReservation {
     },
     createdAt: nullableString(item.created_at),
     updatedAt: nullableString(item.updated_at),
+    ...(retired !== undefined ? { retiredGuestIds: retired } : {}),
   };
 }
 
@@ -159,14 +189,12 @@ export function canonicalReservationFrom(value: unknown): PmsReservation {
       'invalid_response',
       'Missing reservation rooms.'
     );
-  const uuid =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const aliases = rooms.map((room) =>
     identifier(room.booking_id, 'room booking')
   );
   if (
-    !uuid.test(String(r.source_record_id)) ||
-    aliases.some((id) => !uuid.test(id)) ||
+    !guestUuid.test(String(r.source_record_id)) ||
+    aliases.some((id) => !guestUuid.test(id)) ||
     new Set(aliases).size !== aliases.length ||
     typeof r.source_version !== 'string' ||
     !/^[1-9]\d{0,18}$/.test(r.source_version) ||
@@ -182,27 +210,13 @@ export function canonicalReservationFrom(value: unknown): PmsReservation {
     ),
   ];
   const guest = r.guest_resolution === 'resolved' ? record(r.guest) : {};
-  const retired = r.retired_guest_ids;
-  if (
-    retired !== undefined &&
-    (!Array.isArray(retired) ||
-      retired.length > 1000 ||
-      retired.some(
-        (id) =>
-          typeof id !== 'string' ||
-          !uuid.test(id) ||
-          id === guest.external_guest_id
-      ) ||
-      new Set(retired).size !== retired.length ||
-      (retired.length > 0 &&
-        (r.guest_resolution !== 'resolved' ||
-          typeof guest.external_guest_id !== 'string' ||
-          !uuid.test(guest.external_guest_id))))
-  )
-    throw new PmsProviderError(
-      'invalid_response',
-      'Invalid retired guest identities.'
-    );
+  const retired = retiredGuestIdsFrom(
+    r.retired_guest_ids,
+    typeof guest.external_guest_id === 'string'
+      ? guest.external_guest_id
+      : null,
+    r.guest_resolution === 'resolved'
+  );
   return {
     externalId: identifier(r.source_record_id, 'parent reservation'),
     sourceType: commercial ? 'reservations' : 'pms_reservations',

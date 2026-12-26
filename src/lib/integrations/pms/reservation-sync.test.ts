@@ -170,9 +170,51 @@ class MemoryStore implements PmsReservationSyncStore {
     });
     return { id: record.id, skippedStale: false };
   }
+  async registerGuestAliases(input: {
+    reservation: PmsReservation;
+    integration: { integrationId: string };
+  }) {
+    const canonical = input.reservation.guest.externalId;
+    if (!canonical) return;
+    for (const retired of input.reservation.retiredGuestIds ?? []) {
+      const mapped = this.mappings.get(
+        `${input.integration.integrationId}:${retired}`
+      );
+      if (
+        mapped &&
+        !this.mappings.has(`${input.integration.integrationId}:${canonical}`)
+      )
+        this.mappings.set(
+          `${input.integration.integrationId}:${canonical}`,
+          mapped
+        );
+    }
+  }
 }
 
 describe('syncPmsReservation contact and projection pipeline', () => {
+  it('reuses a marketplace guest map when the native stay now carries the PMS guest id', async () => {
+    const db = store();
+    db.mappings.set('integration-a:marketplace-guest', 'contact-existing');
+    const result = await syncPmsReservation(
+      {
+        accountId: 'account-a',
+        integration,
+        property,
+        reservation: {
+          ...reservation,
+          guest: { ...reservation.guest, externalId: 'pms-guest' },
+          retiredGuestIds: ['marketplace-guest'],
+        },
+      },
+      db
+    );
+    expect(result.contactId).toBe('contact-existing');
+    expect(result.contactCreated).toBe(false);
+    expect(db.contacts).toHaveLength(0);
+    expect(db.mappings.get('integration-a:pms-guest')).toBe('contact-existing');
+  });
+
   it('reuses an existing stable guest mapping', async () => {
     const db = store();
     db.mappings.set('integration-a:guest-a', 'contact-existing');

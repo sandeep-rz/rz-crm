@@ -474,7 +474,7 @@ describe('generateWithTools', () => {
     ]);
     expect(sent().system[0]).toMatchObject({
       text: 'stable',
-      cache_control: { type: 'ephemeral' },
+      cache_control: { type: 'ephemeral', ttl: '1h' },
     });
     expect(sent().messages.at(-1).content[0]).toMatchObject({
       type: 'tool_result',

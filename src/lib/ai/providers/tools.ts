@@ -181,7 +181,8 @@ async function anthropicStep(args: ToolArgs): Promise<ToolReply> {
         {
           type: 'text',
           text: args.stablePrompt,
-          cache_control: { type: 'ephemeral' },
+          // Guests often take more than the default 5 minutes to answer.
+          cache_control: { type: 'ephemeral', ttl: '1h' },
         },
         { type: 'text', text: args.changingPrompt },
       ],

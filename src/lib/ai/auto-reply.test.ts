@@ -7,11 +7,18 @@ const h = vi.hoisted(() => ({
   buildConversationContext: vi.fn(),
   retrieveKnowledge: vi.fn(),
   generateReply: vi.fn(),
+  loadBookingPms: vi.fn(),
+  runBookingAgent: vi.fn(),
   engineSendText: vi.fn(),
   loadAccountMetaCredentials: vi.fn(),
   sendTypingIndicator: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
+    contact: {
+      id: 'contact-1',
+      blocked_at: null,
+      phone: '+919999999999',
+    } as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
     claim: true as boolean,
     updatePayload: null as Record<string, unknown> | null,
@@ -27,6 +34,8 @@ vi.mock('./context', () => ({
 }));
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }));
 vi.mock('./generate', () => ({ generateReply: h.generateReply }));
+vi.mock('./booking-agent/pms', () => ({ loadBookingPms: h.loadBookingPms }));
+vi.mock('./booking-agent/run', () => ({ runBookingAgent: h.runBookingAgent }));
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,
@@ -43,7 +52,7 @@ vi.mock('./admin-client', () => ({
           eq: () => chain,
           maybeSingle: () =>
             Promise.resolve({
-              data: { id: 'contact-1', blocked_at: null },
+              data: h.state.contact,
               error: null,
             }),
         };
@@ -132,6 +141,11 @@ beforeEach(() => {
     ai_autoreply_disabled: false,
     ai_reply_count: 0,
   };
+  h.state.contact = {
+    id: 'contact-1',
+    blocked_at: null,
+    phone: '+919999999999',
+  };
   h.state.autoResponders = [];
   h.state.claim = true;
   h.state.updatePayload = null;
@@ -144,7 +158,14 @@ beforeEach(() => {
   ]);
   h.retrieveKnowledge.mockResolvedValue([]);
   h.generateReply.mockResolvedValue({ text: 'Hello!', handoff: false });
+  h.loadBookingPms.mockResolvedValue(null);
+  h.runBookingAgent.mockResolvedValue({
+    text: 'Garden Room is available.',
+    handoff: false,
+  });
   h.engineSendText.mockResolvedValue({ whatsapp_message_id: 'm1' });
+  delete process.env.AI_BOOKING_AGENT_LIVE_PHONES;
+  delete process.env.AI_BOOKING_AGENT_LIVE_ACCOUNT_IDS;
   h.loadAccountMetaCredentials.mockResolvedValue({
     phoneNumberId: 'pn-1',
     accessToken: 'tok',
@@ -370,5 +391,60 @@ describe('dispatchInboundToAiReply — handoff', () => {
     expect(pause?.isNull).toEqual([]);
     expect(assign?.payload).toEqual({ assigned_agent_id: 'agent-7' });
     expect(assign?.isNull).toEqual(['assigned_agent_id']);
+  });
+});
+
+describe('dispatchInboundToAiReply — live booking agent allowlist', () => {
+  it('uses the booking agent for the allowlisted guest even when account auto-reply is off', async () => {
+    process.env.AI_BOOKING_AGENT_LIVE_PHONES = '917073618167';
+    process.env.AI_BOOKING_AGENT_LIVE_ACCOUNT_IDS = 'acct-1';
+    h.state.contact = {
+      id: 'contact-1',
+      blocked_at: null,
+      phone: '+917073618167',
+    };
+    h.loadAiConfig.mockResolvedValue(aiConfig({ autoReplyEnabled: false }));
+    h.loadBookingPms.mockResolvedValue({ rooms: [] });
+
+    await dispatchInboundToAiReply(ARGS);
+
+    expect(h.runBookingAgent).toHaveBeenCalledTimes(1);
+    expect(h.generateReply).not.toHaveBeenCalled();
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        text: 'Garden Room is available.',
+      })
+    );
+  });
+
+  it('keeps other guests on the generic assistant', async () => {
+    process.env.AI_BOOKING_AGENT_LIVE_PHONES = '917073618167';
+    h.loadBookingPms.mockResolvedValue({ rooms: [] });
+
+    await dispatchInboundToAiReply(ARGS);
+
+    expect(h.runBookingAgent).not.toHaveBeenCalled();
+    expect(h.generateReply).toHaveBeenCalledTimes(1);
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' })
+    );
+  });
+
+  it('does not fall back to the generic assistant for the test guest when auto-reply is off and PMS is missing', async () => {
+    process.env.AI_BOOKING_AGENT_LIVE_PHONES = '917073618167';
+    h.state.contact = {
+      id: 'contact-1',
+      blocked_at: null,
+      phone: '+917073618167',
+    };
+    h.loadAiConfig.mockResolvedValue(aiConfig({ autoReplyEnabled: false }));
+    h.loadBookingPms.mockResolvedValue(null);
+
+    await dispatchInboundToAiReply(ARGS);
+
+    expect(h.runBookingAgent).not.toHaveBeenCalled();
+    expect(h.generateReply).not.toHaveBeenCalled();
+    expect(h.engineSendText).not.toHaveBeenCalled();
   });
 });

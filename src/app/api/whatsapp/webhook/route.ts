@@ -11,7 +11,7 @@ import {
   captureWhatsAppDelivery,
   runWhatsAppWorker,
 } from '@/lib/whatsapp/webhook-runtime';
-export const maxDuration = 60;
+export const maxDuration = 120;
 // Lazy-initialized to avoid build-time crash when env vars are missing
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let _adminClient: any = null;

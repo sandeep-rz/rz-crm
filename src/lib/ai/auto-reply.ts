@@ -7,6 +7,10 @@ import { buildSystemPrompt } from './defaults';
 import { buildHandoffSummary } from './handoff';
 import { logAiUsage } from './usage';
 import { latestUserMessage } from './query';
+import { isBookingAgentLiveTarget } from './booking-agent/live-gate';
+import { loadBookingPms } from './booking-agent/pms';
+import { runBookingAgent } from './booking-agent/run';
+import type { AiConfig, ChatMessage, GenerateResult } from './types';
 import {
   engineSendText,
   loadAccountMetaCredentials,
@@ -39,6 +43,7 @@ interface DispatchArgs {
  *
  * Eligibility gates (any → silent no-op):
  *   - AI off / auto-reply disabled for the account
+ *     (an allowlisted booking-agent test phone may still run)
  *   - a human agent is assigned (they own the thread)
  *   - auto-reply was disabled for this conversation (prior handoff)
  *   - the per-conversation reply cap is reached
@@ -64,14 +69,21 @@ export async function dispatchInboundToAiReply(
 
     const { data: blockedContact } = await db
       .from('contacts')
-      .select('id, blocked_at')
+      .select('id, blocked_at, phone')
       .eq('id', contactId)
       .eq('account_id', accountId)
       .maybeSingle();
     if (isContactBlocked(blockedContact)) return;
 
+    const liveBooking = isBookingAgentLiveTarget({
+      accountId,
+      phone: blockedContact?.phone,
+    });
+
     const config = await loadAiConfig(db, accountId);
-    if (!config || !config.autoReplyEnabled) return;
+    // Allowlisted test guests can use the booking agent while the
+    // account auto-reply switch stays off for everyone else.
+    if (!config || (!config.autoReplyEnabled && !liveBooking)) return;
 
     // Deterministic, user-configured responders win over the LLM — the
     // caller already excludes messages a Flow consumed. Message-level
@@ -144,17 +156,16 @@ export async function dispatchInboundToAiReply(
       latestUserMessage(messages)
     );
 
-    const systemPrompt = buildSystemPrompt({
-      userPrompt: config.systemPrompt,
-      mode: 'auto_reply',
-      knowledge,
-    });
-
-    const { text, handoff, usage } = await generateReply({
+    const generated = await generateAutoReply({
+      db,
+      accountId,
       config,
-      systemPrompt,
       messages,
+      knowledge,
+      liveBooking,
     });
+    if (!generated) return;
+    const { text, handoff, usage } = generated;
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
@@ -238,6 +249,48 @@ export async function dispatchInboundToAiReply(
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err);
   }
+}
+
+async function generateAutoReply(args: {
+  db: ReturnType<typeof supabaseAdmin>;
+  accountId: string;
+  config: AiConfig;
+  messages: ChatMessage[];
+  knowledge: string[];
+  liveBooking: boolean;
+}): Promise<GenerateResult | null> {
+  const { db, accountId, config, messages, knowledge, liveBooking } = args;
+
+  if (liveBooking) {
+    try {
+      const pms = await loadBookingPms(db, accountId);
+      if (pms) {
+        return await runBookingAgent({
+          config,
+          pms,
+          messages,
+          knowledge,
+        });
+      }
+    } catch (err) {
+      console.error('[ai auto-reply] booking agent failed:', err);
+      if (!config.autoReplyEnabled) return null;
+    }
+    // Test phone, but this workspace has no bookable PMS rooms.
+    // Keep the account auto-reply switch in charge of the generic bot.
+    if (!config.autoReplyEnabled) return null;
+  }
+
+  const systemPrompt = buildSystemPrompt({
+    userPrompt: config.systemPrompt,
+    mode: 'auto_reply',
+    knowledge,
+  });
+  return generateReply({
+    config,
+    systemPrompt,
+    messages,
+  });
 }
 
 async function hasNewerInbound(

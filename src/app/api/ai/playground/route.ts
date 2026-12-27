@@ -33,8 +33,9 @@ const MAX_TURNS = 20;
  * going live. Stateless: the client sends the running transcript each turn.
  *
  * A workspace connected to RZ PMS gets the booking agent instead: live room
- * facts, prices, quotes and booking links. It only reads from the PMS. The
- * live auto-reply bot does not use the booking agent yet.
+ * facts, prices, quotes and booking links. It only reads from the PMS.
+ * Live WhatsApp auto-reply uses the same booking agent only for phones
+ * listed in AI_BOOKING_AGENT_LIVE_PHONES.
  */
 export async function POST(request: Request) {
   try {

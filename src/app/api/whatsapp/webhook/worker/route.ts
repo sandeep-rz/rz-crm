@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { runWhatsAppWorker } from '@/lib/whatsapp/webhook-runtime';
 import { cleanupDeletedConversationUploads } from '@/lib/inbox/delete-conversation';
-export const maxDuration = 60;
+export const maxDuration = 120;
 export async function POST(request: Request) {
   const expected = process.env.WHATSAPP_WORKER_TOKEN;
   const provided = request.headers.get('x-whatsapp-worker-token');

@@ -2896,6 +2896,20 @@
       "askEmail": "Thanks {name}! What's your work email?",
       "askCompany": "Almost done — what's your company name?",
       "handoffNote": "New lead — name={name}, email={email}, company={company}."
+    },
+    "booking_welcome": {
+      "name": "Booking welcome",
+      "description": "Greet guests who say hi with three buttons: Book a stay, My booking and Talk to host. Works with the AI booking agent.",
+      "keywords": "hi, hello, hey, hlo, hi there, hello there, sir, madam, namaste, namaskar, नमस्ते, नमस्कार, good morning, good afternoon, good evening",
+      "text": "Welcome! 👋 How can we help you today?",
+      "bookButton": "Book a stay",
+      "myBookingButton": "My booking",
+      "hostButton": "Talk to host",
+      "askDates": "Great! Please share your check-in and check-out dates, and how many guests are coming.",
+      "myBookingReply": "Thanks! Our team will check your booking and reply here shortly.",
+      "hostReply": "Sure! Our team will reply here shortly.",
+      "myBookingNote": "Guest asked about an existing booking.",
+      "hostNote": "Guest asked to talk to the host."
     }
   },
   "LibErrors": {

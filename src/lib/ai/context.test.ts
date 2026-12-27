@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { buildConversationContext } from './context';
+import { buildConversationContext, loadCurrentChat } from './context';
 
 /** Minimal fake matching the query chain in buildConversationContext:
  *  from().select().eq().in().order().limit() → { data, error }. */
@@ -11,7 +11,7 @@ function fakeDb(rows: unknown[]): SupabaseClient {
     eq: () => chain,
     in: () => chain,
     order: () => chain,
-    limit: () => Promise.resolve({ data: rows, error: null }),
+    limit: () => Promise.resolve({ data: [...rows], error: null }),
   };
   return chain as unknown as SupabaseClient;
 }
@@ -50,5 +50,55 @@ describe('buildConversationContext', () => {
       'conv-1'
     );
     expect(out).toEqual([{ role: 'user', content: 'real' }]);
+  });
+});
+
+describe('loadCurrentChat', () => {
+  const at = (iso: string, content_text: string, rest = {}) => ({
+    sender_type: 'customer',
+    content_text,
+    created_at: iso,
+    ai_generated: false,
+    ...rest,
+  });
+  const old = [
+    at('2026-06-02T10:00:00Z', 'See you soon', {
+      sender_type: 'bot',
+      ai_generated: true,
+    }),
+    at('2026-06-01T12:00:00Z', '5 to 7 June please'),
+  ];
+  const load = (rows: unknown[]) => loadCurrentChat(fakeDb(rows), 'conv-1');
+
+  it('drops everything before the last day of silence', async () => {
+    expect(await load([at('2026-12-28T10:00:00Z', 'hi'), ...old])).toEqual({
+      messages: [{ role: 'user', content: 'hi' }],
+      isNewChat: true,
+    });
+  });
+
+  it('is no longer a new chat once the AI has replied', async () => {
+    const reply = at('2026-12-28T10:01:00Z', 'Which dates?', {
+      sender_type: 'bot',
+      ai_generated: true,
+    });
+    const rows = [
+      at('2026-12-28T10:02:00Z', '12 to 14'),
+      reply,
+      at('2026-12-28T10:00:00Z', 'hi'),
+      ...old,
+    ];
+    const chat = await load(rows);
+    expect(chat.messages).toHaveLength(3);
+    expect(chat.isNewChat).toBe(false);
+    // A welcome menu is not an AI reply.
+    rows[1] = { ...reply, ai_generated: false };
+    expect((await load(rows)).isNewChat).toBe(true);
+  });
+
+  it('keeps a chat that never paused for a day', async () => {
+    const chat = await load([at('2026-06-03T09:59:00Z', 'ok'), ...old]);
+    expect(chat.messages).toHaveLength(3);
+    expect(chat.isNewChat).toBe(false);
   });
 });

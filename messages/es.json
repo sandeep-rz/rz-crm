@@ -2896,6 +2896,20 @@
       "askEmail": "¡Gracias, {name}! ¿Cuál es tu email de trabajo?",
       "askCompany": "Casi terminamos: ¿cómo se llama tu empresa?",
       "handoffNote": "Nuevo lead: nombre={name}, email={email}, empresa={company}."
+    },
+    "booking_welcome": {
+      "name": "Bienvenida de reservas",
+      "description": "Saluda a los huéspedes con tres botones: Reservar, Mi reserva y Hablar con anfitrión. Funciona con el agente de reservas con IA.",
+      "keywords": "hola, buenas, buenos días, buenas tardes, buenas noches, hi, hello",
+      "text": "¡Bienvenido! 👋 ¿Cómo podemos ayudarte hoy?",
+      "bookButton": "Reservar",
+      "myBookingButton": "Mi reserva",
+      "hostButton": "Hablar con anfitrión",
+      "askDates": "¡Genial! Dinos las fechas de entrada y salida y cuántos huéspedes vendrán.",
+      "myBookingReply": "¡Gracias! Nuestro equipo revisará tu reserva y responderá aquí en breve.",
+      "hostReply": "¡Claro! Nuestro equipo responderá aquí en breve.",
+      "myBookingNote": "El huésped preguntó por una reserva existente.",
+      "hostNote": "El huésped pidió hablar con el anfitrión."
     }
   },
   "LibErrors": {

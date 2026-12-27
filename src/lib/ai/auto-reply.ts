@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './admin-client';
 import { loadAiConfig } from './config';
-import { buildConversationContext } from './context';
+import { buildConversationContext, loadCurrentChat } from './context';
 import { retrieveKnowledge } from './knowledge';
 import { generateReply } from './generate';
 import { buildSystemPrompt } from './defaults';
@@ -8,6 +8,7 @@ import { buildHandoffSummary } from './handoff';
 import { logAiUsage } from './usage';
 import { latestUserMessage } from './query';
 import { isBookingAgentLiveTarget } from './booking-agent/live-gate';
+import { needsNoReply } from './booking-agent/acknowledgement';
 import { readTap, type BookingTap } from './booking-agent/cards';
 import { loadBookingPms } from './booking-agent/pms';
 import { runBookingAgent } from './booking-agent/run';
@@ -120,14 +121,31 @@ export async function dispatchInboundToAiReply(
     if (convErr || !conv) return;
     if (conv.assigned_agent_id) return; // a human owns this thread
     if (conv.ai_autoreply_disabled) return; // handed off / turned off here
+
+    // The booking agent sees only the current chat, and a guest who returns
+    // after a day of silence gets a new reply budget.
+    const chat = liveBooking ? await loadCurrentChat(db, conversationId) : null;
+    if (chat?.isNewChat && conv.ai_reply_count > 0) {
+      const { error: resetErr } = await db
+        .from('conversations')
+        .update({ ai_reply_count: 0 })
+        .eq('id', conversationId)
+        // Leave it alone if another message changed it meanwhile.
+        .eq('ai_reply_count', conv.ai_reply_count);
+      if (resetErr) throw resetErr;
+      conv.ai_reply_count = 0;
+    }
+
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound).
     // A tap costs no AI call, so it is never blocked by the cap.
     if (!tap && conv.ai_reply_count >= config.autoReplyMaxPerConversation)
       return;
 
-    const messages = await buildConversationContext(db, conversationId);
+    const messages =
+      chat?.messages ?? (await buildConversationContext(db, conversationId));
     if (messages.length === 0) return;
+    if (liveBooking && !tap && needsNoReply(messages)) return;
 
     // Account-wide throttle on the shared BYO key. The per-conversation
     // cap bounds one thread; this bounds a burst across many threads (a

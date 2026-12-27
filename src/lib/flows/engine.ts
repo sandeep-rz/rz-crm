@@ -32,6 +32,7 @@
  *     INSERT raises 23505 and the runner catches & exits.
  */
 
+import { isOnlyPhrases } from '@/lib/whatsapp/plain-words';
 import { supabaseAdmin } from './admin-client';
 import { isContactBlocked } from '@/lib/contacts/block';
 import {
@@ -108,6 +109,7 @@ export function matchesKeywordTrigger(
 ): boolean {
   if (!text || !cfg.keywords?.length) return false;
   const matchType = cfg.match_type ?? 'contains';
+  if (matchType === 'whole_message') return isOnlyPhrases(text, cfg.keywords);
   const haystack = cfg.case_sensitive ? text : text.toLowerCase();
   for (const raw of cfg.keywords) {
     if (!raw) continue;
@@ -357,11 +359,25 @@ async function isDuplicateInbound(
   return (count ?? 0) > 0;
 }
 
+async function isWithHost(
+  db: AdminClient,
+  conversationId: string
+): Promise<boolean> {
+  const { data, error } = await db
+    .from('conversations')
+    .select('assigned_agent_id, ai_autoreply_disabled')
+    .eq('id', conversationId)
+    .maybeSingle();
+  if (error) throw new FlowReadError(`conversation: ${error.message}`);
+  return Boolean(data?.assigned_agent_id || data?.ai_autoreply_disabled);
+}
+
 async function findEntryFlow(
   db: AdminClient,
   accountId: string,
   message: ParsedInbound,
-  isFirstInbound: boolean
+  isFirstInbound: boolean,
+  conversationId: string
 ): Promise<FlowRow | null> {
   // A tap used to be rejected outright here, on the reasoning that
   // interactive replies are responses to existing prompts. That holds
@@ -388,7 +404,10 @@ async function findEntryFlow(
   for (const flow of typed) {
     if (flow.trigger_type === 'keyword') {
       const cfg = flow.trigger_config as KeywordTriggerConfig;
-      if (candidates.some((text) => matchesKeywordTrigger(text, cfg))) {
+      if (
+        candidates.some((text) => matchesKeywordTrigger(text, cfg)) &&
+        !(cfg.skip_when_with_host && (await isWithHost(db, conversationId)))
+      ) {
         return flow;
       }
     } else if (
@@ -512,6 +531,9 @@ async function executeHandoff(
   const cfg = node.config as { assign_to?: string; note?: string };
   const convUpdate: Record<string, unknown> = {
     status: 'pending',
+    // A person takes over, so the AI must not answer the next message.
+    ai_autoreply_disabled: true,
+    ai_handoff_summary: cfg.note ?? null,
     updated_at: new Date().toISOString(),
   };
   if (cfg.assign_to) convUpdate.assigned_agent_id = cfg.assign_to;
@@ -1069,7 +1091,8 @@ export async function dispatchInboundToFlows(
       db,
       input.accountId,
       input.message,
-      input.isFirstInboundMessage
+      input.isFirstInboundMessage,
+      input.conversationId
     );
     if (!flow || !flow.entry_node_id) {
       return { consumed: false, outcome: 'no_match' };

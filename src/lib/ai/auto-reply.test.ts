@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   sendTypingIndicator: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
+    isNewChat: false,
     contact: {
       id: 'contact-1',
       blocked_at: null,
@@ -33,6 +34,10 @@ const h = vi.hoisted(() => ({
 vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }));
 vi.mock('./context', () => ({
   buildConversationContext: h.buildConversationContext,
+  loadCurrentChat: async () => ({
+    messages: await h.buildConversationContext(),
+    isNewChat: h.state.isNewChat,
+  }),
 }));
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }));
 vi.mock('./generate', () => ({ generateReply: h.generateReply }));
@@ -103,7 +108,9 @@ vi.mock('./admin-client', () => ({
               return result;
             },
           });
-          return { eq: () => filter };
+          // .eq() can be chained and awaited at any point.
+          const chain = Object.assign(filter, { eq: () => chain });
+          return chain;
         },
       };
     },
@@ -152,6 +159,7 @@ beforeEach(() => {
     blocked_at: null,
     phone: '+919999999999',
   };
+  h.state.isNewChat = false;
   h.state.autoResponders = [];
   h.state.claim = true;
   h.state.updatePayload = null;
@@ -533,5 +541,41 @@ describe('dispatchInboundToAiReply — booking cards and taps', () => {
     await dispatchInboundToAiReply({ ...ARGS, interactiveReplyId: TAP });
     expect(h.answerTap).not.toHaveBeenCalled();
     expect(h.engineSendText).not.toHaveBeenCalled();
+  });
+});
+
+describe('dispatchInboundToAiReply — quiet and fresh chats', () => {
+  beforeEach(() => {
+    process.env.AI_BOOKING_AGENT_LIVE_PHONES = '919999999999';
+    h.loadBookingPms.mockResolvedValue({ rooms: [] });
+  });
+
+  it('does not answer a plain thanks', async () => {
+    h.buildConversationContext.mockResolvedValue([
+      { role: 'assistant', content: 'Here is your link.' },
+      { role: 'user', content: 'Thanks!' },
+    ]);
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.runBookingAgent).not.toHaveBeenCalled();
+    expect(h.sendTypingIndicator).not.toHaveBeenCalled();
+    expect(h.state.rpcCalls).toHaveLength(0);
+  });
+
+  it('gives a returning guest a new reply budget', async () => {
+    h.state.conv = { ...h.state.conv, ai_reply_count: 3 };
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.runBookingAgent).not.toHaveBeenCalled();
+
+    h.state.isNewChat = true;
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.state.updatePayload).toEqual({ ai_reply_count: 0 });
+    expect(h.runBookingAgent).toHaveBeenCalledOnce();
+  });
+
+  it('stays off for a returning guest when a person paused it', async () => {
+    h.state.isNewChat = true;
+    h.state.conv = { ...h.state.conv, ai_autoreply_disabled: true };
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.runBookingAgent).not.toHaveBeenCalled();
   });
 });

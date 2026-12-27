@@ -1,7 +1,7 @@
 /**
  * Starter flow templates.
  *
- * Three pre-canned flows users can clone with one click instead of
+ * Pre-canned flows users can clone with one click instead of
  * building from scratch. Each template is a plain JS object describing
  * the same shape `/api/flows` PUT accepts — name, trigger config,
  * entry_node_id, fallback_policy, nodes[] — keyed by a stable
@@ -22,6 +22,7 @@
 import type {
   CollectInputNodeConfig,
   ConditionNodeConfig,
+  FlowFallbackPolicy,
   HandoffNodeConfig,
   KeywordTriggerConfig,
   SendButtonsNodeConfig,
@@ -65,6 +66,8 @@ export interface FlowTemplate {
   trigger_type: 'keyword' | 'first_inbound_message' | 'manual';
   trigger_config: KeywordTriggerConfig | Record<string, unknown>;
   entry_node_id: string;
+  /** Database defaults apply when left out. */
+  fallback_policy?: Partial<FlowFallbackPolicy>;
   nodes: FlowTemplateNode[];
 }
 
@@ -301,10 +304,107 @@ const LEAD_CAPTURE: FlowTemplate = {
 };
 
 // ============================================================
+// 4. Booking welcome — a greeting menu in front of the booking agent
+// ============================================================
+const BOOKING_WELCOME: FlowTemplate = {
+  slug: 'booking_welcome',
+  name: t('booking_welcome.name'),
+  description: t('booking_welcome.description'),
+  icon: 'MessageSquare',
+  trigger_type: 'keyword',
+  trigger_config: {
+    keywords: [
+      ...keywords('booking_welcome.keywords'),
+      // A button tapped after the menu has ended brings the menu back.
+      t('booking_welcome.bookButton'),
+      t('booking_welcome.myBookingButton'),
+      t('booking_welcome.hostButton'),
+    ],
+    match_type: 'whole_message',
+    skip_when_with_host: true,
+  },
+  entry_node_id: 'start',
+  // A guest who types instead of tapping goes on to the booking agent.
+  fallback_policy: {
+    on_unknown_reply: 'ignore',
+    max_reprompts: 0,
+    on_timeout_hours: 24,
+    on_exhaust: 'end',
+  },
+  nodes: [
+    {
+      node_key: 'start',
+      node_type: 'start',
+      config: { next_node_key: 'welcome' },
+    },
+    {
+      node_key: 'welcome',
+      node_type: 'send_buttons',
+      config: {
+        text: t('booking_welcome.text'),
+        buttons: [
+          {
+            reply_id: 'book_stay',
+            title: t('booking_welcome.bookButton'),
+            next_node_key: 'ask_dates',
+          },
+          {
+            reply_id: 'my_booking',
+            title: t('booking_welcome.myBookingButton'),
+            next_node_key: 'my_booking_reply',
+          },
+          {
+            reply_id: 'talk_to_host',
+            title: t('booking_welcome.hostButton'),
+            next_node_key: 'host_reply',
+          },
+        ],
+      } as SendButtonsNodeConfig,
+    },
+    {
+      node_key: 'ask_dates',
+      node_type: 'send_message',
+      config: {
+        text: t('booking_welcome.askDates'),
+        next_node_key: 'done',
+      } as SendMessageNodeConfig,
+    },
+    { node_key: 'done', node_type: 'end', config: {} },
+    {
+      node_key: 'my_booking_reply',
+      node_type: 'send_message',
+      config: {
+        text: t('booking_welcome.myBookingReply'),
+        next_node_key: 'my_booking_handoff',
+      } as SendMessageNodeConfig,
+    },
+    {
+      node_key: 'my_booking_handoff',
+      node_type: 'handoff',
+      config: { note: t('booking_welcome.myBookingNote') } as HandoffNodeConfig,
+    },
+    {
+      node_key: 'host_reply',
+      node_type: 'send_message',
+      config: {
+        text: t('booking_welcome.hostReply'),
+        next_node_key: 'host_handoff',
+      } as SendMessageNodeConfig,
+    },
+    {
+      node_key: 'host_handoff',
+      node_type: 'handoff',
+      config: { note: t('booking_welcome.hostNote') } as HandoffNodeConfig,
+    },
+  ],
+};
+
+// ============================================================
 // Registry
 // ============================================================
 
 const TEMPLATES: Record<string, FlowTemplate> = {
+  booking_welcome: BOOKING_WELCOME,
   welcome_menu: WELCOME_MENU,
   faq_bot: FAQ_BOT,
   lead_capture: LEAD_CAPTURE,

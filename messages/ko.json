@@ -2896,6 +2896,20 @@
       "askEmail": "감사합니다, {name}님! 업무용 이메일 주소를 알려주세요.",
       "askCompany": "거의 끝났습니다 — 회사 이름이 무엇인가요?",
       "handoffNote": "신규 리드 — 이름={name}, 이메일={email}, 회사={company}."
+    },
+    "booking_welcome": {
+      "name": "예약 환영 메뉴",
+      "description": "인사하는 게스트에게 예약하기, 내 예약, 호스트와 대화 버튼을 보냅니다. AI 예약 에이전트와 함께 작동합니다.",
+      "keywords": "안녕, 안녕하세요, hi, hello",
+      "text": "환영합니다! 👋 무엇을 도와드릴까요?",
+      "bookButton": "예약하기",
+      "myBookingButton": "내 예약",
+      "hostButton": "호스트와 대화",
+      "askDates": "좋아요! 체크인과 체크아웃 날짜, 그리고 인원수를 알려주세요.",
+      "myBookingReply": "감사합니다! 담당자가 예약을 확인하고 곧 여기로 답장드리겠습니다.",
+      "hostReply": "네! 담당자가 곧 여기로 답장드리겠습니다.",
+      "myBookingNote": "게스트가 기존 예약에 대해 문의했습니다.",
+      "hostNote": "게스트가 호스트와의 대화를 요청했습니다."
     }
   },
   "LibErrors": {

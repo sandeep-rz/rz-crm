@@ -201,7 +201,14 @@ export type FlowNodeType = FlowNodeConfig['node_type'];
 export interface KeywordTriggerConfig {
   /** One or more keywords. Match is case-insensitive by default. */
   keywords: string[];
-  match_type?: 'exact' | 'contains';
+  /**
+   * `whole_message`: the message has nothing but keywords in it. Ignores
+   * punctuation, emojis and stretched letters, so "Hiii!" matches "hi" but
+   * "Delhi" and "hi, is a room free?" do not.
+   */
+  match_type?: 'exact' | 'contains' | 'whole_message';
+  /** Do not start while a person owns the chat or the AI is paused in it. */
+  skip_when_with_host?: boolean;
   case_sensitive?: boolean;
 }
 

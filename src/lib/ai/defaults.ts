@@ -11,8 +11,8 @@ import type { AiProvider } from './types';
  * starting point, never a hard allow-list.
  */
 export const AI_PROVIDER_DEFAULT_MODEL: Record<AiProvider, string> = {
-  openai: 'gpt-5.4-mini',
-  anthropic: 'claude-haiku-4-5-20251001',
+  openai: 'gpt-6-luna',
+  anthropic: 'claude-haiku-5-5',
   openai_compatible: 'model-id',
 };
 
@@ -26,6 +26,38 @@ export const HANDOFF_SENTINEL = '[[HANDOFF]]';
 /** Cap on generated reply length — keeps WhatsApp replies short and
  *  bounds token spend on the caller's own key. */
 export const MAX_OUTPUT_TOKENS = 1024;
+
+/** Models that think first count that thinking as output, so they need more room. */
+const MAX_THINKING_OUTPUT_TOKENS = 4096;
+
+/** Claude 5 and later think by default. Older models reject `effort`. */
+export function anthropicLimits(model: string): Record<string, unknown> {
+  const major = Number(/^claude-[a-z]+-(\d+)/.exec(model)?.[1] ?? 0);
+  return major >= 5
+    ? {
+        max_tokens: MAX_THINKING_OUTPUT_TOKENS,
+        output_config: { effort: 'low' },
+      }
+    : { max_tokens: MAX_OUTPUT_TOKENS };
+}
+
+/**
+ * GPT-5.6 and GPT-6 reason by default. Chat Completions only lets GPT-6 use
+ * tools with reasoning off. Older models may reject `reasoning_effort`.
+ */
+export function openAiLimits(
+  model: string,
+  withTools: boolean
+): Record<string, unknown> {
+  if (!/^gpt-(5\.6|6)\b/.test(model))
+    return { max_completion_tokens: MAX_OUTPUT_TOKENS };
+  return withTools
+    ? { max_completion_tokens: MAX_OUTPUT_TOKENS, reasoning_effort: 'none' }
+    : {
+        max_completion_tokens: MAX_THINKING_OUTPUT_TOKENS,
+        reasoning_effort: 'low',
+      };
+}
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_CONTEXT_MESSAGE_LIMIT = 20;

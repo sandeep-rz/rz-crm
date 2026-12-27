@@ -102,11 +102,12 @@ interface OpenAiCompatibleResponse {
   };
 }
 
-export async function generateOpenAiCompatible(
-  args: ProviderArgs
-): Promise<ProviderResult> {
-  const { apiKey, model, systemPrompt, messages, timeoutMs, baseUrl } = args;
-  const endpoint = normalizeOpenAiCompatibleBaseUrl(baseUrl ?? '');
+/** POST to the account's custom endpoint, refusing private addresses. */
+export async function postOpenAiCompatible(
+  args: Pick<ProviderArgs, 'apiKey' | 'baseUrl' | 'timeoutMs'>,
+  body: Record<string, unknown>
+): Promise<Response> {
+  const endpoint = normalizeOpenAiCompatibleBaseUrl(args.baseUrl ?? '');
 
   let deliverable = false;
   try {
@@ -135,18 +136,11 @@ export async function generateOpenAiCompatible(
         method: 'POST',
         redirect: 'manual',
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${args.apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...mergeConsecutive(messages),
-          ],
-          max_tokens: MAX_OUTPUT_TOKENS,
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(args.timeoutMs),
       },
       { allowPrivateHosts: allowedPrivateHosts() }
     );
@@ -155,6 +149,21 @@ export async function generateOpenAiCompatible(
   }
 
   if (!res.ok) throw await providerHttpError('OpenAI-compatible provider', res);
+  return res;
+}
+
+export async function generateOpenAiCompatible(
+  args: ProviderArgs
+): Promise<ProviderResult> {
+  const { model, systemPrompt, messages } = args;
+  const res = await postOpenAiCompatible(args, {
+    model,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      ...mergeConsecutive(messages),
+    ],
+    max_tokens: MAX_OUTPUT_TOKENS,
+  });
 
   const data = (await res
     .json()

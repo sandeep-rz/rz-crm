@@ -1,5 +1,5 @@
 import { AiError, type ChatMessage, type ProviderResult } from '../types';
-import { MAX_OUTPUT_TOKENS } from '../defaults';
+import { anthropicLimits } from '../defaults';
 import {
   mergeConsecutive,
   normalizeUsage,
@@ -11,8 +11,8 @@ import { getT } from '@/lib/i18n/translate';
 
 const t = getT('LibErrors');
 
-const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
-const ANTHROPIC_VERSION = '2023-06-01';
+export const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
+export const ANTHROPIC_VERSION = '2023-06-01';
 
 interface AnthropicResponse {
   content?: { type?: string; text?: string }[];
@@ -26,7 +26,7 @@ interface AnthropicResponse {
  * so the transcript always starts on the customer. Guarantees a valid,
  * non-empty payload.
  */
-function normalizeForAnthropic(messages: ChatMessage[]): ChatMessage[] {
+export function normalizeForAnthropic(messages: ChatMessage[]): ChatMessage[] {
   const merged = mergeConsecutive(messages);
   while (merged.length > 0 && merged[0].role === 'assistant') {
     merged.shift();
@@ -61,7 +61,7 @@ export async function generateAnthropic(
       body: JSON.stringify({
         model,
         system: systemPrompt,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        ...anthropicLimits(model),
         messages: normalizeForAnthropic(messages),
       }),
       signal: AbortSignal.timeout(timeoutMs),

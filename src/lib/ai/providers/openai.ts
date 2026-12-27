@@ -1,5 +1,5 @@
 import { AiError, type ProviderResult } from '../types';
-import { MAX_OUTPUT_TOKENS } from '../defaults';
+import { openAiLimits } from '../defaults';
 import {
   mergeConsecutive,
   normalizeUsage,
@@ -11,7 +11,7 @@ import { getT } from '@/lib/i18n/translate';
 
 const t = getT('LibErrors');
 
-const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
+export const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
 interface OpenAiResponse {
   choices?: { message?: { content?: string } }[];
@@ -46,7 +46,7 @@ export async function generateOpenAi(
           { role: 'system', content: systemPrompt },
           ...mergeConsecutive(messages),
         ],
-        max_completion_tokens: MAX_OUTPUT_TOKENS,
+        ...openAiLimits(model, false),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });

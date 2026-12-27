@@ -1,0 +1,106 @@
+import { parseGeneration } from '../generate';
+import { generateWithTools, type AiToolRound } from '../providers/tools';
+import type { AiConfig, AiUsage, ChatMessage, GenerateResult } from '../types';
+import type { BookingPms } from './pms';
+import { changingPrompt, stablePrompt } from './prompt';
+import { BOOKING_TOOLS, runBookingTool } from './tools';
+
+/** Search, quote, and room for one mistake. More means the model is stuck. */
+const MAX_ROUNDS = 5;
+
+/**
+ * Answer one guest message. Quotes and payment links are written by our code, so the
+ * model cannot change an amount. Any other amount or link it writes must already appear in
+ * the tool results, room facts or our earlier messages; otherwise a person takes over.
+ */
+export async function runBookingAgent(args: {
+  config: AiConfig;
+  pms: BookingPms;
+  messages: ChatMessage[];
+  knowledge: string[];
+  generate?: typeof generateWithTools;
+}): Promise<GenerateResult> {
+  const { config, pms, messages, generate = generateWithTools } = args;
+  const stable = stablePrompt(pms.rooms, config.systemPrompt);
+  const changing = changingPrompt(args.knowledge);
+  const sources = [
+    ...pms.rooms.map((room) => room.facts),
+    ...args.knowledge,
+    config.systemPrompt ?? '',
+    ...messages.filter((m) => m.role === 'assistant').map((m) => m.content),
+  ];
+  const rounds: AiToolRound[] = [];
+  let usage: AiUsage | null = null;
+  let correction = '';
+  const handoff = (text = ''): GenerateResult => ({
+    text,
+    handoff: true,
+    usage,
+  });
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const step = await generate({
+      config,
+      stablePrompt: stable,
+      changingPrompt: changing + correction,
+      messages,
+      rounds,
+      tools: BOOKING_TOOLS,
+    });
+    usage = addUsage(usage, step.usage);
+
+    if (step.calls.length === 0) {
+      const reply = parseGeneration(step.text, usage);
+      if (reply.handoff) return handoff();
+      const unknown = unsupportedClaims(reply.text, sources);
+      if (unknown.length === 0) return reply;
+      if (correction) return handoff();
+      correction = `\n\nYour last draft was not sent: it contained ${unknown.join(', ')}, which no tool returned. Use only amounts and links from tools, or leave them out.`;
+      // Claude rejects its earlier thinking once the prompt before it changes.
+      for (const past of rounds) delete past.raw;
+      continue;
+    }
+
+    const outcomes = await Promise.all(
+      step.calls.map((call) => runBookingTool(pms, messages, call))
+    );
+    const final = outcomes.find((o) => 'reply' in o);
+    if (final && 'reply' in final)
+      return final.handoff
+        ? handoff(final.reply)
+        : { text: final.reply, handoff: false, usage };
+    const results = outcomes.map((o) => ('result' in o ? o.result : ''));
+    sources.push(...results);
+    rounds.push({ text: step.text, calls: step.calls, results, raw: step.raw });
+  }
+  return handoff();
+}
+
+/** Amounts and links in a reply that nothing we gave the model supports. */
+export function unsupportedClaims(text: string, sources: string[]): string[] {
+  const all = sources.join('\n');
+  const known = new Set((all.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map(toNumber));
+  const amounts = [
+    ...text.matchAll(
+      /(?:₹|\brs\.?|\binr)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:₹|\/-|\brs\b|\binr\b|\brupees?\b|रुपये|रुपए)/gi
+    ),
+  ];
+  return [
+    ...amounts
+      .filter((m) => !known.has(toNumber(m[1] ?? m[2])))
+      .map((m) => m[0].trim()),
+    ...(text.match(/(?:https?:\/\/|www\.)\S+/gi) ?? []).filter(
+      (url) => !all.includes(url.replace(/[).,!?*]+$/, ''))
+    ),
+  ];
+}
+const toNumber = (value: string) => Number(value.replace(/,/g, ''));
+
+function addUsage(a: AiUsage | null, b: AiUsage | null): AiUsage | null {
+  if (!a || !b) return a ?? b;
+  return {
+    promptTokens: a.promptTokens + b.promptTokens,
+    completionTokens: a.completionTokens + b.completionTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+  };
+}

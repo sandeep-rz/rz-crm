@@ -207,6 +207,18 @@ export class PmsHttpClient {
       'PMS_BOOKING_NOT_FOUND',
       'body_too_large',
       'internal_error',
+      // Booking agent: reasons a stay cannot be searched or quoted.
+      'check_in_in_past',
+      'invalid_dates',
+      'stay_too_long',
+      'property_not_found',
+      'room_not_found',
+      'rate_not_found',
+      'too_many_guests',
+      'too_many_pets',
+      'not_available',
+      'rooms_cannot_be_combined',
+      'cannot_quote',
     ];
     const providerCode =
       typeof data?.error?.code === 'string' &&

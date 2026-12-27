@@ -13,6 +13,9 @@ import { latestUserMessage } from '@/lib/ai/query';
 import { AiError, type ChatMessage } from '@/lib/ai/types';
 import { getT } from '@/lib/i18n/translate';
 import { supabaseAdmin } from '@/lib/ai/admin-client';
+import { loadBookingPms } from '@/lib/ai/booking-agent/pms';
+import { runBookingAgent } from '@/lib/ai/booking-agent/run';
+import { PmsProviderError } from '@/lib/integrations/pms/provider';
 
 const t = getT('Api');
 
@@ -28,6 +31,10 @@ const MAX_TURNS = 20;
  * here is what a real customer would get. Reads the config even when the
  * master switch is off (requireActive:false) so you can try it before
  * going live. Stateless: the client sends the running transcript each turn.
+ *
+ * A workspace connected to RZ PMS gets the booking agent instead: live room
+ * facts, prices, quotes and booking links. It only reads from the PMS. The
+ * live auto-reply bot does not use the booking agent yet.
  */
 export async function POST(request: Request) {
   try {
@@ -86,12 +93,24 @@ export async function POST(request: Request) {
       );
     }
 
-    const knowledge = await retrieveKnowledge(
-      supabase,
-      accountId,
-      config,
-      latestUserMessage(messages)
-    );
+    const [knowledge, pms] = await Promise.all([
+      retrieveKnowledge(
+        supabase,
+        accountId,
+        config,
+        latestUserMessage(messages)
+      ),
+      loadBookingPms(supabaseAdmin(), accountId),
+    ]);
+    if (pms) {
+      const { text, handoff } = await runBookingAgent({
+        config,
+        pms,
+        messages,
+        knowledge,
+      });
+      return NextResponse.json({ reply: text, handoff });
+    }
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
@@ -109,6 +128,12 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: err.message, code: err.code },
         { status: err.status }
+      );
+    }
+    if (err instanceof PmsProviderError) {
+      return NextResponse.json(
+        { error: err.message, code: `pms_${err.code}` },
+        { status: 502 }
       );
     }
     return toErrorResponse(err);

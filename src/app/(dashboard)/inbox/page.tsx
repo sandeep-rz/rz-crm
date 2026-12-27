@@ -428,8 +428,7 @@ function InboxPageInner() {
       // user back to the deep-linked thread after they've navigated.
       if (
         deepLinkConvId &&
-        autoSelectedForDeepLinkRef.current !== deepLinkConvId &&
-        loaded.length > 0
+        autoSelectedForDeepLinkRef.current !== deepLinkConvId
       ) {
         autoSelectedForDeepLinkRef.current = deepLinkConvId;
         // If the deep-linked conversation is already the active one
@@ -443,25 +442,54 @@ function InboxPageInner() {
         // full page reload rehydrated state from scratch.
         if (activeConversation?.id === deepLinkConvId) return;
         const match = loaded.find((c) => c.id === deepLinkConvId);
-        if (match) {
-          setActiveConversation(match);
-          setActiveContact(match.contact ?? null);
+        const openMatch = (conversation: Conversation) => {
+          setActiveConversation(conversation);
+          setActiveContact(conversation.contact ?? null);
           setMessages([]);
           // Mirror the optimistic unread reset that handleSelectConversation
           // does — the user just deep-linked into this conv, treat that the
           // same as a click. Leaves activeConversation.unread_count alone so
           // the MessageThread reset effect still fires the server UPDATE.
-          if (match.unread_count > 0) {
+          if (conversation.unread_count > 0) {
             setConversations((prev) =>
               prev.map((c) =>
-                c.id === match.id ? { ...c, unread_count: 0 } : c
+                c.id === conversation.id ? { ...c, unread_count: 0 } : c
               )
             );
           }
+        };
+        if (match) {
+          openMatch(match);
+          return;
         }
+        // Dashboard activity and push notifications link straight to
+        // `?c=<id>`. If that row was outside the loaded page, fetch it
+        // instead of leaving the thread closed.
+        if (!accountId) {
+          autoSelectedForDeepLinkRef.current = null;
+          return;
+        }
+        void (async () => {
+          const supabase = createClient();
+          const { data, error } = await supabase
+            .from('conversations')
+            .select(CONVERSATION_SELECT)
+            .eq('id', deepLinkConvId)
+            .eq('account_id', accountId)
+            .maybeSingle();
+          if (error || !data || deletedConvIdsRef.current.has(deepLinkConvId)) {
+            autoSelectedForDeepLinkRef.current = null;
+            return;
+          }
+          const fetched = normalizeConversation(data);
+          setConversations((prev) =>
+            prev.some((c) => c.id === fetched.id) ? prev : [fetched, ...prev]
+          );
+          openMatch(fetched);
+        })();
       }
     },
-    [deepLinkConvId, activeConversation?.id]
+    [deepLinkConvId, activeConversation?.id, accountId]
   );
 
   const handleSelectConversation = useCallback(

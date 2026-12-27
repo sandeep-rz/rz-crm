@@ -181,7 +181,41 @@ const db = {
     };
     return q;
   },
-  rpc: async (_name: string, args: Row) => {
+  rpc: async (name: string, args: Row) => {
+    if (name === 'record_whatsapp_outbound') {
+      if (failMessagePersistence)
+        return {
+          data: null,
+          error: { message: 'private database detail' },
+        };
+      const conversationId = args.p_conversation as string;
+      const message = args.p_message as Row;
+      const existing = (tables.messages ?? []).find(
+        (row) =>
+          row.conversation_id === conversationId &&
+          row.message_id === message.message_id
+      );
+      if (existing) return { data: existing.id, error: null };
+      const row = {
+        id: id(300 + (tables.messages?.length ?? 0)),
+        conversation_id: conversationId,
+        sender_type: 'agent',
+        content_type: message.content_type,
+        content_text: message.content_text,
+        template_name: message.template_name,
+        message_id: message.message_id,
+        status: 'sent',
+      };
+      (tables.messages ??= []).push(row);
+      const conversation = (tables.conversations ?? []).find(
+        (item) => item.id === conversationId
+      );
+      if (conversation) {
+        conversation.last_message_text = args.p_preview;
+        conversation.last_message_at = new Date().toISOString();
+      }
+      return { data: row.id, error: null };
+    }
     tables.broadcasts = [
       {
         id: id(7),

@@ -7,7 +7,9 @@ import {
   matchesContactFilters,
   normalizeConversations,
   matchesConnectionFilter,
+  type RawConversation,
 } from '@/lib/inbox/conversations';
+import { fetchAllPages } from '@/lib/supabase/paged-query';
 import { cn } from '@/lib/utils';
 import type { Conversation, ConversationStatus, Tag } from '@/types';
 import { Search, ChevronDown, X } from 'lucide-react';
@@ -104,28 +106,41 @@ export function ConversationList({
     let cancelled = false;
 
     (async () => {
-      const { data, error } = await supabase
-        .from('conversations')
-        .select(CONVERSATION_SELECT)
-        .eq('account_id', accountId)
-        .order('last_message_at', { ascending: false });
+      try {
+        // PostgREST caps a single response at 1 000 rows. A broadcast can
+        // create more conversations than that, and `last_message_at DESC`
+        // puts empty threads first unless nulls sort last — together those
+        // two defaults hid every real reply after the New Year send.
+        const data = await fetchAllPages<RawConversation>((from, to) =>
+          supabase
+            .from('conversations')
+            .select(CONVERSATION_SELECT)
+            .eq('account_id', accountId)
+            .order('last_message_at', { ascending: false, nullsFirst: false })
+            .order('id', { ascending: false })
+            .range(from, to)
+        );
 
-      if (cancelled) return;
+        if (cancelled) return;
 
-      if (error) {
-        // Supabase errors have non-enumerable properties — log fields explicitly
+        onConversationsLoadedRef.current(normalizeConversations(data));
+        setLoading(false);
+      } catch (error) {
+        if (cancelled) return;
+        const err = error as {
+          message?: string;
+          details?: string;
+          hint?: string;
+          code?: string;
+        };
         console.error('Failed to fetch conversations:', {
-          message: error.message,
-          details: error.details,
-          hint: error.hint,
-          code: error.code,
+          message: err.message,
+          details: err.details,
+          hint: err.hint,
+          code: err.code,
         });
         setLoading(false);
-        return;
       }
-
-      onConversationsLoadedRef.current(normalizeConversations(data ?? []));
-      setLoading(false);
     })();
 
     return () => {

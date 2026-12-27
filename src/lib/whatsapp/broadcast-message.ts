@@ -45,31 +45,21 @@ export async function persistBroadcastMessage(
     await resolveAuditUserId(db, input.accountId),
     input.connectionId
   );
-  // Reuse the existing (conversation_id, message_id) uniqueness protection.
-  const { error } = await db.from('messages').upsert(
-    {
-      conversation_id: conversationId,
-      sender_type: 'agent',
+  // Direct inserts fail the agent RLS policy (`sender_id = auth.uid()`),
+  // and authenticated UPDATE on messages is revoked. Inbox sends already
+  // persist through this SECURITY DEFINER recorder.
+  const preview = input.contentText || '[template]';
+  const { data, error } = await db.rpc('record_whatsapp_outbound', {
+    p_account: input.accountId,
+    p_conversation: conversationId,
+    p_preview: preview,
+    p_message: {
       content_type: 'template',
       content_text: input.contentText,
       template_name: input.templateName,
       message_id: input.messageId,
-      status: 'sent',
     },
-    { onConflict: 'conversation_id,message_id', ignoreDuplicates: true }
-  );
-  if (error) throw new Error('Could not save the accepted broadcast message.');
-  const { error: previewError } = await db
-    .from('conversations')
-    .update({
-      last_message_text: input.contentText || '[template]',
-      last_message_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', conversationId)
-    .eq('account_id', input.accountId)
-    .eq('contact_id', input.contactId)
-    .eq('whatsapp_config_id', input.connectionId);
-  if (previewError)
-    throw new Error('Could not update the conversation preview.');
+  });
+  if (error || typeof data !== 'string')
+    throw new Error('Could not save the accepted broadcast message.');
 }

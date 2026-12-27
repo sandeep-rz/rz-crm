@@ -179,7 +179,7 @@ export async function dispatchInboundToAiReply(
           liveBooking,
         });
     if (!generated) return;
-    const { text, message, handoff, usage } = generated;
+    const { text, message, fallback, handoff, usage } = generated;
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
@@ -271,6 +271,7 @@ export async function dispatchInboundToAiReply(
           `[ai auto-reply] WhatsApp refused the ${message.kind} message, sending text:`,
           err.message
         );
+        target.text = fallback ?? text;
       }
     }
     await engineSendText({ ...target, aiGenerated: true });

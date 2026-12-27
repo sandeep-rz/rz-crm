@@ -67,6 +67,8 @@ export interface GenerateResult {
   text: string;
   /** The same reply as photo cards or buttons, when the booking agent has one. */
   message?: InteractiveButtonsPayload | InteractiveCarouselPayload;
+  /** Sent when WhatsApp refuses `message` and `text` makes no sense without it. */
+  fallback?: string;
   /** True when the model asked to hand off to a human (auto-reply mode). */
   handoff: boolean;
   /** Provider token usage for this call, or null when unavailable. */

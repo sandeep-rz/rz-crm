@@ -1,5 +1,12 @@
 import type { ChatMessage, GenerateResult } from '../types';
-import { roomDetails, stayButton, withButtons, type BookingTap } from './cards';
+import {
+  photosMessage,
+  roomDetails,
+  roomRules,
+  stayButton,
+  withButtons,
+  type BookingTap,
+} from './cards';
 import type { BookingPms } from './pms';
 import { runBookingTool } from './tools';
 
@@ -27,7 +34,31 @@ export async function answerTap(
     );
   if (tap.action === 'details') {
     const text = roomDetails(room);
+    return say(
+      text,
+      withButtons(
+        text,
+        [
+          stayButton('choose', tap),
+          photosMessage(room, tap) ? stayButton('photos', tap) : null,
+          stayButton('rules', tap),
+        ],
+        room.image
+      )
+    );
+  }
+  if (tap.action === 'rules') {
+    const text = roomRules(room);
     return say(text, withButtons(text, [stayButton('choose', tap)]));
+  }
+  if (tap.action === 'photos') {
+    const sorry = `Sorry, I can't show more photos of *${room.name}* here right now.`;
+    const message = photosMessage(room, tap);
+    if (!message) return say(sorry);
+    return {
+      ...say(`I sent the guest photos of *${room.name}*.`, message),
+      fallback: sorry,
+    };
   }
 
   const outcome = await runBookingTool(pms, history, {

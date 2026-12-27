@@ -489,6 +489,24 @@ describe('dispatchInboundToAiReply — booking cards and taps', () => {
     warn.mockRestore();
   });
 
+  it('uses the fallback when the text only describes what was sent', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    h.answerTap.mockResolvedValue({
+      text: 'I sent photos',
+      fallback: 'Sorry, no photos',
+      handoff: false,
+      message,
+    });
+    h.engineSendBookingMessage.mockRejectedValue(
+      new MetaApiError('refused', { httpStatus: 400 })
+    );
+    await dispatchInboundToAiReply({ ...ARGS, interactiveReplyId: TAP });
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Sorry, no photos' })
+    );
+    warn.mockRestore();
+  });
+
   it('does not send twice when the cards may have been delivered', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     h.engineSendBookingMessage.mockRejectedValue(new Error('insert failed'));

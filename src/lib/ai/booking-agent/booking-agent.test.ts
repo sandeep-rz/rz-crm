@@ -27,6 +27,7 @@ const room = {
   propertyName: 'Hill House',
   location: 'Manali',
   image: 'https://stay.example.com/1.jpg' as string | null,
+  photos: [],
   facts: 'Extra guest without notice: 2000 per person',
 };
 const offer = {

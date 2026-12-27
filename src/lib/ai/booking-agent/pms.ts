@@ -19,6 +19,8 @@ export interface AgentRoom {
   location: string;
   /** Cover photo link, already at a size WhatsApp accepts. */
   image: string | null;
+  /** Up to 10 photos in the host's order. */
+  photos: { image: string; space: string }[];
   facts: string;
 }
 export interface Guests {
@@ -159,6 +161,7 @@ export async function connect(
             id: string;
             name: string;
             image?: string | null;
+            photos?: AgentRoom['photos'];
             text: string;
           }[];
         }[];
@@ -185,6 +188,7 @@ export async function connect(
           propertyName: p.name,
           location: p.location,
           image: room.image ?? null,
+          photos: room.photos ?? [],
           facts: room.text,
         }))
       )

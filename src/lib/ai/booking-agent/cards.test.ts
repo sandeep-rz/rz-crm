@@ -24,15 +24,32 @@ const makeRoom = (n: number, image: string | null = `https://x.test/${n}`) => ({
   propertyName: 'Hill House',
   location: 'Manali',
   image,
+  photos: Array.from({ length: 12 }, (_, i) => ({
+    image: `https://x.test/photo-${i + 1}`,
+    space: i < 2 ? 'Living area' : 'Bedroom 1',
+  })),
   facts: [
     `Room: Room ${n}`,
-    'Guest limit: up to 3 guests',
+    'Type: An Entire Place',
+    'Guest limit: up to 3 guests, up to 2 adults',
+    'Bedrooms: 1',
+    'Bathrooms: 2',
     'Check-in: From 2:00 pm',
     'Check-out: Not specified',
+    'Unmarried couples allowed: Yes',
+    'Events and parties allowed: No',
     'Pets allowed: Unclear, ask the host',
+    'Smoking allowed indoors: Not specified',
+    'Quiet hours: 10:00 pm to 7:00 am',
+    'Amenities: Wifi, Lift, Hammock, Fridge, Microwave',
+    'Spaces: Bedroom 1 (private), Washroom (shared), Kitchen (private), 1 (private)',
     'Standard cancellation policy (a chosen rate can have its own): Moderate. Free until 5 days before.',
     'Description:',
     'Type: long text from the host',
+    "Host's written house rules:",
+    'No outside visitors',
+    'Pets allowed: Yes',
+    'Not specified, ask the host: Parking',
   ].join('\n'),
 });
 
@@ -217,11 +234,72 @@ describe('button taps', () => {
       action: 'details',
     });
     expect(text).toBe(
-      '*Room 1*\nHill House\n\nGuest limit: up to 3 guests\nCheck-in: From 2:00 pm\nCancellation: Moderate. Free until 5 days before.'
+      [
+        '*Room 1*\n📍 Hill House',
+        '🏠 An Entire Place · Up to 3 guests\n🛏️ 1 bedroom · 2 bathrooms\n🛋️ Washroom (shared), Kitchen',
+        '*What you get*\n📶 Wifi\n🍳 Fridge · Microwave\n🛗 Lift\n✨ 1 more amenity',
+        '🕑 Check-in: From 2:00 pm',
+        '*Cancellation*\nModerate. Free until 5 days before.',
+      ].join('\n\n')
     );
     expect(message).toMatchObject({
+      header_image: 'https://x.test/1',
+      buttons: [
+        { title: 'Choose this room' },
+        { title: 'See photos' },
+        { title: 'House rules' },
+      ],
+    });
+  });
+
+  it('sends the first 10 photos in order, named after their space', async () => {
+    const { message, fallback } = await tap(fakePms([makeRoom(1)]), {
+      action: 'photos',
+    });
+    if (message?.kind !== 'carousel') throw new Error('expected photos');
+    expect(message.cards).toHaveLength(10);
+    expect(message.cards[0]).toMatchObject({
+      image: 'https://x.test/photo-1',
+      body: 'Living area',
       buttons: [{ title: 'Choose this room' }],
     });
+    expect(message.cards[9].image).toBe('https://x.test/photo-10');
+    expect(readTap(message.cards[2].buttons[0].id)?.action).toBe('choose');
+    expect(fallback).toContain("can't show more photos");
+  });
+
+  it('offers photos only when there are enough for a slider', async () => {
+    const room = { ...makeRoom(1), photos: makeRoom(1).photos.slice(0, 1) };
+    const { message } = await tap(fakePms([room]), { action: 'details' });
+    if (message?.kind !== 'buttons') throw new Error('expected buttons');
+    expect(message.buttons.map((b) => b.title)).not.toContain('See photos');
+    const stale = await tap(fakePms([room]), { action: 'photos' });
+    expect(stale.message).toBeUndefined();
+    expect(stale.text).toContain("can't show more photos");
+  });
+
+  it('shows the rules the host set, then the ones the host wrote', async () => {
+    const { text } = await tap(fakePms([makeRoom(1)]), { action: 'rules' });
+    expect(text).toBe(
+      [
+        '*House rules: Room 1*',
+        '🕑 Check-in: From 2:00 pm',
+        '✅ Unmarried couples: allowed\n❌ Events and parties: not allowed\n❔ Pets: ask the host\n🌙 Quiet hours: 10:00 pm to 7:00 am',
+        '*From the host*\nNo outside visitors\nPets allowed: Yes',
+      ].join('\n\n')
+    );
+  });
+
+  it('keeps long house rules within one WhatsApp message', async () => {
+    const room = makeRoom(1);
+    room.facts = room.facts.replace(
+      'No outside visitors',
+      'Be kind. '.repeat(300)
+    );
+    const { text, message } = await tap(fakePms([room]), { action: 'rules' });
+    expect(text.length).toBeLessThanOrEqual(1024);
+    expect(text).toContain('This list is longer');
+    expect(message?.kind).toBe('buttons');
   });
 
   it('answers when the room was taken or removed', async () => {

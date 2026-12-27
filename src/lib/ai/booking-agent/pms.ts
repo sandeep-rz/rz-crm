@@ -17,6 +17,8 @@ export interface AgentRoom {
   propertyId: number;
   propertyName: string;
   location: string;
+  /** Cover photo link, already at a size WhatsApp accepts. */
+  image: string | null;
   facts: string;
 }
 export interface Guests {
@@ -38,6 +40,7 @@ export interface SearchResult {
   available: {
     id: string;
     instant: boolean;
+    max_guests: number | null;
     total: number;
     rates: { id: string; name: string }[];
     offers: Offer[];
@@ -152,7 +155,12 @@ export async function connect(
           id: number;
           name: string;
           location: string;
-          rooms: { id: string; name: string; text: string }[];
+          rooms: {
+            id: string;
+            name: string;
+            image?: string | null;
+            text: string;
+          }[];
         }[];
       };
     };
@@ -176,6 +184,7 @@ export async function connect(
           propertyId: p.id,
           propertyName: p.name,
           location: p.location,
+          image: room.image ?? null,
           facts: room.text,
         }))
       )

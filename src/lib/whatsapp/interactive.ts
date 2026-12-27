@@ -21,7 +21,7 @@
 // mid-conversation.
 // ============================================================
 
-import { INTERACTIVE_LIMITS } from './meta-api';
+import { INTERACTIVE_LIMITS, type InteractiveCarouselCard } from './meta-api';
 
 export interface InteractiveButton {
   /** Stable id echoed back in the webhook when tapped. */
@@ -36,6 +36,8 @@ export interface InteractiveButtonsPayload {
   body: string;
   /** Optional plain-text header (≤ 60 chars). */
   header?: string;
+  /** Photo above the text. Only the booking agent sends this. */
+  header_image?: string;
   /** Optional grey footer line (≤ 60 chars). */
   footer?: string;
   /** 1–3 buttons. */
@@ -70,6 +72,17 @@ export interface InteractiveListPayload {
 
 export type InteractiveMessagePayload =
   InteractiveButtonsPayload | InteractiveListPayload;
+
+/** Swipeable photo cards. Only the booking agent sends these; hosts cannot build them. */
+export interface InteractiveCarouselPayload {
+  kind: 'carousel';
+  body: string;
+  cards: InteractiveCarouselCard[];
+}
+
+/** Everything `messages.interactive_payload` can hold. */
+export type StoredInteractivePayload =
+  InteractiveMessagePayload | InteractiveCarouselPayload;
 
 export type InteractiveValidation = { ok: true } | { ok: false; error: string };
 

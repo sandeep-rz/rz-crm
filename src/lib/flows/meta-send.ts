@@ -1,5 +1,6 @@
 import {
   sendInteractiveButtons,
+  sendInteractiveCarousel,
   sendInteractiveList,
   sendMediaMessage,
   sendTextMessage,
@@ -7,7 +8,11 @@ import {
   type InteractiveListSection,
   type MediaKind,
 } from '@/lib/whatsapp/meta-api';
-import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
+import type {
+  InteractiveButtonsPayload,
+  InteractiveCarouselPayload,
+  StoredInteractivePayload,
+} from '@/lib/whatsapp/interactive';
 import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
 import {
   phoneVariants,
@@ -378,9 +383,58 @@ export async function engineSendInteractiveList(
   return sendInteractiveViaMeta({ ...args, kind: 'list' });
 }
 
-type SendInput =
-  | (SendInteractiveButtonsEngineArgs & { kind: 'buttons' })
-  | (SendInteractiveListEngineArgs & { kind: 'list' });
+/**
+ * Send a booking-agent message. `text` is the same message in words: it is stored so the
+ * AI remembers which rooms and prices the guest saw.
+ */
+export async function engineSendBookingMessage(args: {
+  accountId: string;
+  userId: string;
+  conversationId: string;
+  contactId: string;
+  payload: InteractiveButtonsPayload | InteractiveCarouselPayload;
+  text: string;
+}): Promise<{ whatsapp_message_id: string }> {
+  const { payload, text, ...base } = args;
+  const shared = {
+    ...base,
+    bodyText: payload.body,
+    contentText: text,
+    aiGenerated: true,
+  };
+  return payload.kind === 'carousel'
+    ? sendInteractiveViaMeta({
+        ...shared,
+        kind: 'carousel',
+        cards: payload.cards,
+      })
+    : sendInteractiveViaMeta({
+        ...shared,
+        kind: 'buttons',
+        buttons: payload.buttons,
+        headerImageUrl: payload.header_image,
+      });
+}
+
+interface SendCarouselEngineArgs {
+  onBeforeMeta?: () => Promise<void>;
+  onMetaAccepted?: (messageId: string) => Promise<void>;
+  accountId: string;
+  userId: string;
+  conversationId: string;
+  contactId: string;
+  bodyText: string;
+  cards: InteractiveCarouselPayload['cards'];
+}
+
+type SendInput = (
+  | (SendInteractiveButtonsEngineArgs & {
+      kind: 'buttons';
+      headerImageUrl?: string;
+    })
+  | (SendInteractiveListEngineArgs & { kind: 'list' })
+  | (SendCarouselEngineArgs & { kind: 'carousel' })
+) & { contentText?: string; aiGenerated?: boolean };
 
 async function sendInteractiveViaMeta(
   input: SendInput
@@ -433,7 +487,18 @@ async function sendInteractiveViaMeta(
         bodyText: input.bodyText,
         buttons: input.buttons,
         headerText: input.headerText,
+        headerImageUrl: input.headerImageUrl,
         footerText: input.footerText,
+      });
+      return r.messageId;
+    }
+    if (input.kind === 'carousel') {
+      const r = await sendInteractiveCarousel({
+        phoneNumberId,
+        accessToken,
+        to: phone,
+        bodyText: input.bodyText,
+        cards: input.cards,
       });
       return r.messageId;
     }
@@ -490,7 +555,7 @@ async function sendInteractiveViaMeta(
   // when their reply arrives. We DO persist the structured payload so
   // the inbox thread re-renders the buttons/rows the bot sent (round-
   // trip), matching the composer + automation send paths.
-  const interactivePayload: InteractiveMessagePayload =
+  const interactivePayload: StoredInteractivePayload =
     input.kind === 'buttons'
       ? {
           kind: 'buttons',
@@ -498,24 +563,30 @@ async function sendInteractiveViaMeta(
           header: input.headerText,
           footer: input.footerText,
           buttons: input.buttons,
+          ...(input.headerImageUrl
+            ? { header_image: input.headerImageUrl }
+            : {}),
         }
-      : {
-          kind: 'list',
-          body: input.bodyText,
-          header: input.headerText,
-          footer: input.footerText,
-          button_label: input.buttonLabel,
-          sections: input.sections,
-        };
+      : input.kind === 'carousel'
+        ? { kind: 'carousel', body: input.bodyText, cards: input.cards }
+        : {
+            kind: 'list',
+            body: input.bodyText,
+            header: input.headerText,
+            footer: input.footerText,
+            button_label: input.buttonLabel,
+            sections: input.sections,
+          };
 
   const { error: msgErr } = await db.from('messages').insert({
     conversation_id: input.conversationId,
     sender_type: 'bot',
     content_type: 'interactive',
-    content_text: input.bodyText,
+    content_text: input.contentText ?? input.bodyText,
     interactive_payload: interactivePayload,
     message_id: waMessageId,
     status: 'sent',
+    ...(input.aiGenerated ? { ai_generated: true } : {}),
   });
   if (msgErr) {
     throw new Error(t('send.dbInsertFailed', { message: msgErr.message }));

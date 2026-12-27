@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   generateReply: vi.fn(),
   loadBookingPms: vi.fn(),
   runBookingAgent: vi.fn(),
+  answerTap: vi.fn(),
+  engineSendBookingMessage: vi.fn(),
   engineSendText: vi.fn(),
   loadAccountMetaCredentials: vi.fn(),
   sendTypingIndicator: vi.fn(),
@@ -36,11 +38,14 @@ vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }));
 vi.mock('./generate', () => ({ generateReply: h.generateReply }));
 vi.mock('./booking-agent/pms', () => ({ loadBookingPms: h.loadBookingPms }));
 vi.mock('./booking-agent/run', () => ({ runBookingAgent: h.runBookingAgent }));
+vi.mock('./booking-agent/taps', () => ({ answerTap: h.answerTap }));
 vi.mock('@/lib/flows/meta-send', () => ({
+  engineSendBookingMessage: h.engineSendBookingMessage,
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,
 }));
 vi.mock('@/lib/whatsapp/meta-api', () => ({
+  MetaApiError: class MetaApiError extends Error {},
   sendTypingIndicator: h.sendTypingIndicator,
 }));
 vi.mock('./admin-client', () => ({
@@ -109,6 +114,7 @@ vi.mock('./admin-client', () => ({
   }),
 }));
 
+import { MetaApiError } from '@/lib/whatsapp/meta-api';
 import { dispatchInboundToAiReply } from './auto-reply';
 
 const ARGS = {
@@ -445,6 +451,69 @@ describe('dispatchInboundToAiReply — live booking agent allowlist', () => {
 
     expect(h.runBookingAgent).not.toHaveBeenCalled();
     expect(h.generateReply).not.toHaveBeenCalled();
+    expect(h.engineSendText).not.toHaveBeenCalled();
+  });
+});
+
+describe('dispatchInboundToAiReply — booking cards and taps', () => {
+  const message = { kind: 'carousel', body: 'Rooms', cards: [] };
+  const TAP = 'rzb|choose|room-1|2027-01-12|2027-01-14|2.0.0.0|';
+
+  beforeEach(() => {
+    process.env.AI_BOOKING_AGENT_LIVE_PHONES = '919999999999';
+    h.loadBookingPms.mockResolvedValue({ rooms: [] });
+    h.runBookingAgent.mockResolvedValue({
+      text: 'Rooms in words',
+      handoff: false,
+      message,
+    });
+    h.answerTap.mockResolvedValue({ text: 'Your quote', handoff: false });
+    h.engineSendBookingMessage.mockReset().mockResolvedValue({});
+  });
+
+  it('sends cards, and plain text only when WhatsApp refuses them', async () => {
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.engineSendBookingMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: message, text: 'Rooms in words' })
+    );
+    expect(h.engineSendText).not.toHaveBeenCalled();
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    h.engineSendBookingMessage.mockRejectedValue(
+      new MetaApiError('refused', { httpStatus: 400 })
+    );
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Rooms in words' })
+    );
+    warn.mockRestore();
+  });
+
+  it('does not send twice when the cards may have been delivered', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.engineSendBookingMessage.mockRejectedValue(new Error('insert failed'));
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.engineSendText).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('answers a tap without AI, even at the reply cap', async () => {
+    h.state.conv = { ...h.state.conv, ai_reply_count: 3 };
+    await dispatchInboundToAiReply({ ...ARGS, interactiveReplyId: TAP });
+    expect(h.runBookingAgent).not.toHaveBeenCalled();
+    expect(h.state.rpcCalls).toHaveLength(0);
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Your quote' })
+    );
+  });
+
+  it('stays quiet on a tap once a person has taken over, or for other guests', async () => {
+    h.state.conv = { ...h.state.conv, assigned_agent_id: 'agent-9' };
+    await dispatchInboundToAiReply({ ...ARGS, interactiveReplyId: TAP });
+    h.state.conv = { ...h.state.conv, assigned_agent_id: null };
+    process.env.AI_BOOKING_AGENT_LIVE_PHONES = '911111111111';
+    await dispatchInboundToAiReply({ ...ARGS, interactiveReplyId: TAP });
+    expect(h.answerTap).not.toHaveBeenCalled();
     expect(h.engineSendText).not.toHaveBeenCalled();
   });
 });

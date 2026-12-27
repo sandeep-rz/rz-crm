@@ -1,6 +1,14 @@
 import { PmsProviderError } from '@/lib/integrations/pms/provider';
 import type { AiTool, AiToolCall } from '../providers/tools';
 import type { ChatMessage } from '../types';
+import {
+  cardText,
+  roomsMessage,
+  stayButton,
+  withButtons,
+  type BookingMessage,
+  type RoomOption,
+} from './cards';
 import type { AgentRoom, BookingPms, Guests, Offer, Quote } from './pms';
 
 const date = { type: 'string', description: 'YYYY-MM-DD' };
@@ -51,6 +59,9 @@ const quoteFields = {
   required: ['check_in', 'check_out', 'rooms', 'intro', 'closing'],
 };
 
+/** More than this is hard to compare on a phone. */
+const MAX_ROOMS_SHOWN = 5;
+
 export const BOOKING_TOOLS: AiTool[] = [
   {
     name: 'search_stays',
@@ -60,6 +71,46 @@ export const BOOKING_TOOLS: AiTool[] = [
       type: 'object',
       properties: { check_in: date, check_out: date, ...guestFields },
       required: ['check_in', 'check_out', 'adults'],
+    },
+  },
+  {
+    name: 'show_rooms',
+    description:
+      'Sends the guest photo cards of the rooms you pick from search_stays. The photo, name, guest limit, total price, offer and buttons are added for you.',
+    parameters: {
+      type: 'object',
+      properties: {
+        check_in: date,
+        check_out: date,
+        ...guestFields,
+        rooms: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_ROOMS_SHOWN,
+          description: 'Best match first',
+          items: {
+            type: 'object',
+            properties: {
+              room: {
+                type: 'string',
+                description: 'Room label, for example R1',
+              },
+              detail: {
+                type: 'string',
+                description:
+                  "Up to 40 characters in the guest's language: the area and one fact that matters to this guest. No prices or guest limit.",
+              },
+            },
+            required: ['room', 'detail'],
+          },
+        },
+        intro: {
+          type: 'string',
+          description:
+            "One short friendly line in the guest's language, shown above the cards. No prices, dates or links.",
+        },
+      },
+      required: ['check_in', 'check_out', 'adults', 'rooms', 'intro'],
     },
   },
   {
@@ -78,7 +129,8 @@ export const BOOKING_TOOLS: AiTool[] = [
 
 /** `reply` ends the turn with a message written by us. `result` goes back to the model. */
 export type ToolOutcome =
-  { reply: string; handoff?: boolean } | { result: string };
+  | { reply: string; message?: BookingMessage; handoff?: boolean }
+  | { result: string };
 
 class ToolInputError extends Error {}
 
@@ -105,6 +157,7 @@ export async function runBookingTool(
   try {
     if (!call.args) throw new ToolInputError('Arguments must be an object.');
     if (call.name === 'search_stays') return await search(pms, call.args);
+    if (call.name === 'show_rooms') return await showRooms(pms, call.args);
     if (call.name === 'show_quote' || call.name === 'send_booking_link')
       return await quote(
         pms,
@@ -208,6 +261,54 @@ async function search(
   };
 }
 
+async function showRooms(
+  pms: BookingPms,
+  args: Record<string, unknown>
+): Promise<ToolOutcome> {
+  const stay = {
+    check_in: readDate(args.check_in, 'check_in'),
+    check_out: readDate(args.check_out, 'check_out'),
+    ...readGuests(args),
+  };
+  if (!Array.isArray(args.rooms) || args.rooms.length === 0)
+    throw new ToolInputError('Choose at least one room.');
+  const found = await pms.search(stay);
+  const options = new Map<string, RoomOption>();
+  for (const raw of args.rooms.slice(0, MAX_ROOMS_SHOWN)) {
+    const pick = (raw ?? {}) as Record<string, unknown>;
+    const room = pms.rooms.find((r) => r.ref === pick.room);
+    if (!room) throw new ToolInputError('Unknown room label.');
+    const row = found.available.find((r) => r.id === room.id);
+    if (!row)
+      throw new ToolInputError(
+        `${room.ref} is not available for this stay. Show only available rooms.`
+      );
+    const offer = row.offers.find((o) => o.extra_nights_needed === 0);
+    options.set(room.id, {
+      room,
+      detail: safeLine(pick.detail).replace(/\s+/g, ' '),
+      limit: row.max_guests ? `Up to ${row.max_guests} guests` : '',
+      price: [
+        `${money(row.total)} for ${plural(found.nights, 'night', 'nights')}, tax included`,
+        offer && `${offerValue(offer)} available`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      stay: { roomId: room.id, ...stay },
+    });
+  }
+
+  const list = [...options.values()];
+  const body = join(
+    safeLine(args.intro),
+    `${showDate(stay.check_in)} to ${showDate(stay.check_out)}, ${showGuests(stay)}`
+  );
+  return {
+    reply: join(body, ...list.map(cardText)),
+    message: roomsMessage(body, list),
+  };
+}
+
 async function quote(
   pms: BookingPms,
   history: ChatMessage[],
@@ -304,14 +405,30 @@ async function quote(
     const others = result.offers.filter(
       (o) => o.extra_nights_needed === 0 && !offer
     );
+    const reply = join(
+      wantsLink ? '' : intro,
+      card,
+      others.length > 0 &&
+        `Offers you can use: ${others.map((o) => (o.name.includes(String(o.value)) ? o.name : `${o.name} (${offerValue(o)})`)).join(', ')}`,
+      (wantsLink ? '' : closing) || 'Would you like to book this?'
+    );
+    // Several rooms or a meal plan do not fit in a button, so the guest types yes instead.
+    if (chosen.length > 1 || chosen[0].mealPlan) return { reply };
+    const [{ room, guests }] = chosen;
+    const choice = { roomId: room.id, ...stay, ...guests };
     return {
-      reply: join(
-        wantsLink ? '' : intro,
-        card,
-        others.length > 0 &&
-          `Offers you can use: ${others.map((o) => (o.name.includes(String(o.value)) ? o.name : `${o.name} (${offerValue(o)})`)).join(', ')}`,
-        (wantsLink ? '' : closing) || 'Would you like to book this?'
-      ),
+      reply,
+      message: withButtons(reply, [
+        stayButton('book', { ...choice, offer: offer?.name }),
+        others.length > 0
+          ? stayButton(
+              'choose',
+              { ...choice, offer: others[0].name },
+              `Apply ${offerValue(others[0])}`
+            )
+          : null,
+        stayButton('change', choice),
+      ]),
     };
   }
   if (result.payment !== 'website' || !result.checkout_url)
@@ -357,6 +474,16 @@ const showDate = (iso: string) =>
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
+const showGuests = (guests: Guests) =>
+  [
+    plural(guests.adults, 'adult', 'adults'),
+    guests.children > 0 && plural(guests.children, 'child', 'children'),
+    guests.infants > 0 && plural(guests.infants, 'infant', 'infants'),
+    guests.pets > 0 && plural(guests.pets, 'pet', 'pets'),
+  ]
+    .filter(Boolean)
+    .join(', ');
+
 export function quoteCard(result: Quote, rooms: AgentRoom[]): string {
   const several = result.rooms.length > 1;
   return [
@@ -365,14 +492,7 @@ export function quoteCard(result: Quote, rooms: AgentRoom[]): string {
       [
         `*${room.name}*${room.rate ? ` with ${room.rate.name}` : ''}`,
         `${rooms[i].propertyName}`,
-        [
-          plural(room.adults, 'adult', 'adults'),
-          room.children > 0 && plural(room.children, 'child', 'children'),
-          room.infants > 0 && plural(room.infants, 'infant', 'infants'),
-          room.pets > 0 && plural(room.pets, 'pet', 'pets'),
-        ]
-          .filter(Boolean)
-          .join(', '),
+        showGuests(room),
         '',
         ...room.lines.map(
           (line) =>

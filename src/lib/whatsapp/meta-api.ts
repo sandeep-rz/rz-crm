@@ -1059,6 +1059,10 @@ export async function sendTypingIndicator(
 export const INTERACTIVE_LIMITS = {
   maxButtons: 3,
   buttonTitleMaxLength: 20,
+  buttonIdMaxLength: 256,
+  minCards: 2,
+  maxCards: 10,
+  cardBodyMaxLength: 160,
   maxListSections: 10,
   maxListRowsTotal: 10,
   listRowTitleMaxLength: 24,
@@ -1083,6 +1087,8 @@ export interface SendInteractiveButtonsArgs {
   bodyText: string;
   /** Optional plain-text header (≤ 60 chars). */
   headerText?: string;
+  /** Photo above the text. Used instead of `headerText`. */
+  headerImageUrl?: string;
   /** Optional grey footer line under the buttons (≤ 60 chars). */
   footerText?: string;
   /** 1–3 buttons. Validated against Meta's limits before sending. */
@@ -1108,6 +1114,7 @@ export async function sendInteractiveButtons(
     to,
     bodyText,
     headerText,
+    headerImageUrl,
     footerText,
     buttons,
     contextMessageId,
@@ -1150,7 +1157,9 @@ export async function sendInteractiveButtons(
       })),
     },
   };
-  if (headerText) interactive.header = { type: 'text', text: headerText };
+  if (headerImageUrl)
+    interactive.header = { type: 'image', image: { link: headerImageUrl } };
+  else if (headerText) interactive.header = { type: 'text', text: headerText };
   if (footerText) interactive.footer = { text: footerText };
 
   const body: Record<string, unknown> = {
@@ -1174,6 +1183,102 @@ export async function sendInteractiveButtons(
   if (!response.ok) {
     await throwMetaError(response, `Meta API error: ${response.status}`);
   }
+  const data = await response.json();
+  return { messageId: data.messages[0].id };
+}
+
+export interface InteractiveCarouselCard {
+  /** Public photo link. Meta downloads it when the message is sent. */
+  image: string;
+  /** Up to 160 characters and 2 line breaks. */
+  body: string;
+  /** Every card must have the same number of buttons. */
+  buttons: InteractiveButton[];
+}
+
+export interface SendInteractiveCarouselArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  /** Text shown above the cards. */
+  bodyText: string;
+  /** 2-10 cards. */
+  cards: InteractiveCarouselCard[];
+}
+
+/**
+ * Send swipeable photo cards with reply buttons. No template is needed inside the 24-hour
+ * window. A tap arrives like any other button reply.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-media-carousel-messages
+ */
+export async function sendInteractiveCarousel(
+  args: SendInteractiveCarouselArgs
+): Promise<MetaSendResult> {
+  const { phoneNumberId, accessToken, to, bodyText, cards } = args;
+  validateInteractiveBody(bodyText);
+  if (
+    cards.length < INTERACTIVE_LIMITS.minCards ||
+    cards.length > INTERACTIVE_LIMITS.maxCards
+  )
+    throw new Error(
+      `Carousel requires ${INTERACTIVE_LIMITS.minCards}-${INTERACTIVE_LIMITS.maxCards} cards (got ${cards.length}).`
+    );
+  for (const card of cards) {
+    if (!card.image) throw new Error('Carousel card is missing its image.');
+    if (
+      card.body.length > INTERACTIVE_LIMITS.cardBodyMaxLength ||
+      card.body.split('\n').length > 3
+    )
+      throw new Error('Carousel card text is too long.');
+    if (
+      card.buttons.length < 1 ||
+      card.buttons.length !== cards[0].buttons.length
+    )
+      throw new Error('Carousel cards need the same number of buttons.');
+    for (const button of card.buttons)
+      if (
+        !button.id ||
+        button.id.length > INTERACTIVE_LIMITS.buttonIdMaxLength ||
+        !button.title ||
+        button.title.length > INTERACTIVE_LIMITS.buttonTitleMaxLength
+      )
+        throw new Error(`Carousel button "${button.title}" is not valid.`);
+  }
+
+  await guardMetaSend(phoneNumberId);
+  const response = await fetch(`${META_API_BASE}/${phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      ...recipientFields(to),
+      type: 'interactive',
+      interactive: {
+        type: 'carousel',
+        body: { text: bodyText },
+        action: {
+          cards: cards.map((card, i) => ({
+            card_index: i,
+            // Meta's own examples use this type for reply-button cards too.
+            type: 'cta_url',
+            header: { type: 'image', image: { link: card.image } },
+            body: { text: card.body },
+            action: {
+              buttons: card.buttons.map((button) => ({
+                type: 'quick_reply',
+                quick_reply: { id: button.id, title: button.title },
+              })),
+            },
+          })),
+        },
+      },
+    }),
+  });
+  if (!response.ok)
+    await throwMetaError(response, `Meta API error: ${response.status}`);
   const data = await response.json();
   return { messageId: data.messages[0].id };
 }

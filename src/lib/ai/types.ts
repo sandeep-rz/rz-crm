@@ -6,6 +6,11 @@
 // whether the account is on OpenAI or Anthropic.
 // ============================================================
 
+import type {
+  InteractiveButtonsPayload,
+  InteractiveCarouselPayload,
+} from '@/lib/whatsapp/interactive';
+
 export type AiProvider = 'openai' | 'anthropic' | 'openai_compatible';
 
 /**
@@ -60,6 +65,8 @@ export interface ProviderResult {
 export interface GenerateResult {
   /** The reply text, with any handoff sentinel stripped. */
   text: string;
+  /** The same reply as photo cards or buttons, when the booking agent has one. */
+  message?: InteractiveButtonsPayload | InteractiveCarouselPayload;
   /** True when the model asked to hand off to a human (auto-reply mode). */
   handoff: boolean;
   /** Provider token usage for this call, or null when unavailable. */

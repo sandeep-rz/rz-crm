@@ -1,5 +1,8 @@
 import type { AccountRole } from '@/lib/auth/roles';
-import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
+import type {
+  InteractiveMessagePayload,
+  StoredInteractivePayload,
+} from '@/lib/whatsapp/interactive';
 
 export type {
   InteractiveMessagePayload,
@@ -297,7 +300,7 @@ export interface Message {
    * rows, not just the body text. Only set when `content_type ===
    * 'interactive'` and `sender_type` is agent/bot. Migration 035.
    */
-  interactive_payload?: InteractiveMessagePayload;
+  interactive_payload?: StoredInteractivePayload;
   /**
    * True when the AI auto-reply bot generated + sent this message (as
    * opposed to a human agent or a deterministic Flow/automation send,

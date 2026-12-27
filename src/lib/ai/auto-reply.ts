@@ -8,14 +8,17 @@ import { buildHandoffSummary } from './handoff';
 import { logAiUsage } from './usage';
 import { latestUserMessage } from './query';
 import { isBookingAgentLiveTarget } from './booking-agent/live-gate';
+import { readTap, type BookingTap } from './booking-agent/cards';
 import { loadBookingPms } from './booking-agent/pms';
 import { runBookingAgent } from './booking-agent/run';
+import { answerTap } from './booking-agent/taps';
 import type { AiConfig, ChatMessage, GenerateResult } from './types';
 import {
+  engineSendBookingMessage,
   engineSendText,
   loadAccountMetaCredentials,
 } from '@/lib/flows/meta-send';
-import { sendTypingIndicator } from '@/lib/whatsapp/meta-api';
+import { MetaApiError, sendTypingIndicator } from '@/lib/whatsapp/meta-api';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { isContactBlocked } from '@/lib/contacts/block';
 
@@ -31,6 +34,8 @@ interface DispatchArgs {
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
   inboundMessageId?: string;
+  /** Set when the guest tapped a button instead of typing. */
+  interactiveReplyId?: string;
 }
 
 /**
@@ -62,6 +67,7 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    interactiveReplyId,
   } = args;
 
   try {
@@ -79,6 +85,10 @@ export async function dispatchInboundToAiReply(
       accountId,
       phone: blockedContact?.phone,
     });
+
+    // Taps on our booking buttons are answered by code. Other taps belong to flows.
+    const tap = readTap(interactiveReplyId);
+    if (interactiveReplyId && (!tap || !liveBooking)) return;
 
     const config = await loadAiConfig(db, accountId);
     // Allowlisted test guests can use the booking agent while the
@@ -112,7 +122,9 @@ export async function dispatchInboundToAiReply(
     if (conv.ai_autoreply_disabled) return; // handed off / turned off here
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return;
+    // A tap costs no AI call, so it is never blocked by the cap.
+    if (!tap && conv.ai_reply_count >= config.autoReplyMaxPerConversation)
+      return;
 
     const messages = await buildConversationContext(db, conversationId);
     if (messages.length === 0) return;
@@ -122,11 +134,13 @@ export async function dispatchInboundToAiReply(
     // marketing blast landing 200 replies at once) so we never run the
     // owner's key past the provider's rate limit. Over the limit → skip
     // the auto-reply; the inbound still sits in the inbox for a human.
-    const acctLimit = checkRateLimit(
-      `ai-autoreply:${accountId}`,
-      RATE_LIMITS.aiAutoReplyAccount
-    );
-    if (!acctLimit.success) {
+    const acctLimit = tap
+      ? null
+      : checkRateLimit(
+          `ai-autoreply:${accountId}`,
+          RATE_LIMITS.aiAutoReplyAccount
+        );
+    if (acctLimit && !acctLimit.success) {
       console.warn(
         `[ai auto-reply] account ${accountId} hit the per-account rate limit — skipping this inbound.`
       );
@@ -148,38 +162,39 @@ export async function dispatchInboundToAiReply(
       );
     }
 
-    // Ground the reply in the account's knowledge base (best-effort).
-    const knowledge = await retrieveKnowledge(
-      db,
-      accountId,
-      config,
-      latestUserMessage(messages)
-    );
-
-    const generated = await generateAutoReply({
-      db,
-      accountId,
-      config,
-      messages,
-      knowledge,
-      liveBooking,
-    });
+    const generated = tap
+      ? await generateTapReply(db, accountId, messages, tap)
+      : await generateAutoReply({
+          db,
+          accountId,
+          config,
+          messages,
+          // Ground the reply in the account's knowledge base (best-effort).
+          knowledge: await retrieveKnowledge(
+            db,
+            accountId,
+            config,
+            latestUserMessage(messages)
+          ),
+          liveBooking,
+        });
     if (!generated) return;
-    const { text, handoff, usage } = generated;
+    const { text, message, handoff, usage } = generated;
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
     // swallows its own errors, so the floating promise can't reject.
     // Logged regardless of handoff — the provider call happened either
     // way.
-    void logAiUsage(db, {
-      accountId,
-      conversationId,
-      mode: 'auto_reply',
-      provider: config.provider,
-      model: config.model,
-      usage,
-    });
+    if (!tap)
+      void logAiUsage(db, {
+        accountId,
+        conversationId,
+        mode: 'auto_reply',
+        provider: config.provider,
+        model: config.model,
+        usage,
+      });
 
     if (handoff || !text) {
       // The model can't (or shouldn't) answer — stop auto-replying on
@@ -210,6 +225,7 @@ export async function dispatchInboundToAiReply(
     }
 
     if (
+      !tap &&
       inboundMessageId &&
       (await hasNewerInbound(db, conversationId, inboundMessageId))
     ) {
@@ -221,13 +237,12 @@ export async function dispatchInboundToAiReply(
     // another inbound just took the last slot, `claimed` is false and we
     // skip the send. (We consume a slot slightly before the send lands —
     // fail-safe: under-reply rather than over-reply.)
-    const { data: claimed, error: claimErr } = await db.rpc(
-      'claim_ai_reply_slot',
-      {
-        conversation_id: conversationId,
-        max_replies: config.autoReplyMaxPerConversation,
-      }
-    );
+    const { data: claimed, error: claimErr } = tap
+      ? { data: true, error: null }
+      : await db.rpc('claim_ai_reply_slot', {
+          conversation_id: conversationId,
+          max_replies: config.autoReplyMaxPerConversation,
+        });
     if (claimErr) {
       // A real error here (vs. losing the cap race) is almost always a
       // deploy issue — e.g. `claim_ai_reply_slot` not EXECUTE-able by the
@@ -238,17 +253,40 @@ export async function dispatchInboundToAiReply(
     }
     if (claimed !== true) return;
 
-    await engineSendText({
+    const target = {
       accountId,
       userId: configOwnerUserId,
       conversationId,
       contactId,
       text,
-      aiGenerated: true,
-    });
+    };
+    if (message) {
+      try {
+        await engineSendBookingMessage({ ...target, payload: message });
+        return;
+      } catch (err) {
+        // Only when WhatsApp refused it. Any other error may mean it was delivered.
+        if (!(err instanceof MetaApiError)) throw err;
+        console.warn(
+          `[ai auto-reply] WhatsApp refused the ${message.kind} message, sending text:`,
+          err.message
+        );
+      }
+    }
+    await engineSendText({ ...target, aiGenerated: true });
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err);
   }
+}
+
+async function generateTapReply(
+  db: ReturnType<typeof supabaseAdmin>,
+  accountId: string,
+  messages: ChatMessage[],
+  tap: BookingTap
+): Promise<GenerateResult | null> {
+  const pms = await loadBookingPms(db, accountId);
+  return pms && answerTap(pms, messages, tap);
 }
 
 async function generateAutoReply(args: {

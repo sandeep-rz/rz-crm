@@ -26,6 +26,7 @@ const room = {
   propertyId: 7,
   propertyName: 'Hill House',
   location: 'Manali',
+  image: 'https://stay.example.com/1.jpg' as string | null,
   facts: 'Extra guest without notice: 2000 per person',
 };
 const offer = {
@@ -79,6 +80,7 @@ function fakePms(change: Partial<Quote> = {}) {
         {
           id: 'room-1',
           instant: true,
+          max_guests: 3,
           total: 5880,
           rates: [{ id: 'rate-1', name: 'Breakfast' }],
           offers: [offer],

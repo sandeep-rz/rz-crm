@@ -20,7 +20,18 @@ export async function runBookingAgent(args: {
   knowledge: string[];
   generate?: typeof generateWithTools;
 }): Promise<GenerateResult> {
-  const { config, pms, messages, generate = generateWithTools } = args;
+  const { config, messages, generate = generateWithTools } = args;
+  // Picking rooms, then showing them, needs the same prices twice in one turn.
+  const searches = new Map<string, ReturnType<BookingPms['search']>>();
+  const pms: BookingPms = {
+    ...args.pms,
+    search: (input) => {
+      const key = JSON.stringify(input);
+      const result = searches.get(key) ?? args.pms.search(input);
+      searches.set(key, result);
+      return result;
+    },
+  };
   const stable = stablePrompt(pms.rooms, config.systemPrompt);
   const changing = changingPrompt(args.knowledge);
   const sources = [
@@ -68,7 +79,12 @@ export async function runBookingAgent(args: {
     if (final && 'reply' in final)
       return final.handoff
         ? handoff(final.reply)
-        : { text: final.reply, handoff: false, usage };
+        : {
+            text: final.reply,
+            handoff: false,
+            usage,
+            ...(final.message ? { message: final.message } : {}),
+          };
     const results = outcomes.map((o) => ('result' in o ? o.result : ''));
     sources.push(...results);
     rounds.push({ text: step.text, calls: step.calls, results, raw: step.raw });

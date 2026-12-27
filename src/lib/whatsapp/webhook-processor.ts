@@ -21,6 +21,7 @@ import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
 import { reopenClosedConversation } from '@/lib/conversations/reopen';
 import { runAutomationsForTrigger } from '@/lib/automations/engine';
 import { dispatchInboundToFlows } from '@/lib/flows/engine';
+import { readTap } from '@/lib/ai/booking-agent/cards';
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 import { notifyInboundMessagePush } from '@/lib/push/notify-inbound-message';
@@ -1035,7 +1036,12 @@ async function processMessage(
   // the account has enabled it. Awaited inside `after()` (same reason as
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
-  if (!flowConsumed && !interactiveReplyId && inboundText.trim()) {
+  // Of the button taps, only the booking agent's own buttons are answered there.
+  if (
+    !flowConsumed &&
+    (!interactiveReplyId || readTap(interactiveReplyId)) &&
+    inboundText.trim()
+  ) {
     await deliveryStage(supabaseAdmin(), receipt, 'ai', () =>
       dispatchInboundToAiReply({
         accountId,
@@ -1045,6 +1051,7 @@ async function processMessage(
         // Lets the bot show "typing…" (and mark the message read) while
         // the reply is generated.
         inboundMessageId: message.id,
+        ...(interactiveReplyId ? { interactiveReplyId } : {}),
       })
     );
   }

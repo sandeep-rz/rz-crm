@@ -2,7 +2,7 @@
 
 import { List, Reply } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
+import type { StoredInteractivePayload } from '@/lib/whatsapp/interactive';
 
 /**
  * WhatsApp-style read-only render of an interactive message. Used both
@@ -30,13 +30,35 @@ export function InteractivePreview({
   className,
   labels,
 }: {
-  payload: InteractiveMessagePayload;
+  payload: StoredInteractivePayload;
   className?: string;
   labels?: InteractivePreviewLabels;
 }) {
   const bodyLabel = labels?.body ?? 'Message body…';
   const buttonLabel = labels?.button ?? 'Button';
   const menuLabel = labels?.menu ?? 'Menu';
+  if (payload.kind === 'carousel')
+    return (
+      <div className={cn('w-full max-w-[260px] space-y-2', className)}>
+        <p className="text-sm break-words whitespace-pre-wrap">
+          {payload.body}
+        </p>
+        <div className="flex snap-x gap-2 overflow-x-auto pb-1">
+          {payload.cards.map((card, i) => (
+            <InteractivePreview
+              key={i}
+              className="w-[220px] shrink-0 snap-start"
+              payload={{
+                kind: 'buttons',
+                body: card.body,
+                header_image: card.image,
+                buttons: card.buttons,
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    );
   return (
     <div
       className={cn(
@@ -44,6 +66,15 @@ export function InteractivePreview({
         className
       )}
     >
+      {payload.kind === 'buttons' && payload.header_image ? (
+        // eslint-disable-next-line @next/next/no-img-element -- already resized by the booking site
+        <img
+          src={payload.header_image}
+          alt=""
+          loading="lazy"
+          className="h-32 w-full object-cover"
+        />
+      ) : null}
       <div className="px-3 py-2">
         {payload.header ? (
           <p className="mb-1 text-sm font-semibold break-words">

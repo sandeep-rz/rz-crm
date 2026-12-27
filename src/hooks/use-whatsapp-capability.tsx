@@ -14,6 +14,11 @@ import type {
   WhatsAppLocalConfig,
   WhatsAppConnectionSummary,
 } from '@/lib/whatsapp/config-state';
+import {
+  WORKSPACE_STALE_MS,
+  readQueryCache,
+  writeQueryCache,
+} from '@/lib/query/client-cache';
 
 export type WhatsAppCapabilityStatus =
   'loading' | 'available' | 'unavailable' | 'error';
@@ -32,6 +37,10 @@ export interface WhatsAppCapability {
 }
 const CapabilityContext = createContext<WhatsAppCapability | null>(null);
 const emptyConnections: WhatsAppConnectionSummary[] = [];
+
+function whatsappCacheKey(key: string): string {
+  return `whatsapp:${key}`;
+}
 
 /** One dashboard-owned request and snapshot, shared by every navigation consumer. */
 export function WhatsAppCapabilityProvider({
@@ -89,6 +98,7 @@ export function WhatsAppCapabilityProvider({
         }
         if (activeKey.current !== key) return null;
         lastLoaded.current = Date.now();
+        writeQueryCache(whatsappCacheKey(key), body);
         setStored({ key, data: body, error: null, refreshing: false });
         return body as WhatsAppLocalConfig;
       } catch {
@@ -117,21 +127,31 @@ export function WhatsAppCapabilityProvider({
   }, [key, refresh]);
 
   useEffect(() => {
-    if (!key) {
-      setStored(null);
-      return;
+    if (!key) return;
+    const cached = readQueryCache<WhatsAppLocalConfig>(whatsappCacheKey(key));
+    if (cached?.account_id === accountId && Array.isArray(cached.connections)) {
+      lastLoaded.current = Date.now();
+    } else {
+      void refresh();
     }
-    void refresh();
     const onFocus = () => {
-      if (Date.now() - lastLoaded.current > 60_000) void refresh();
+      if (Date.now() - lastLoaded.current > WORKSPACE_STALE_MS) void refresh();
     };
     window.addEventListener('focus', onFocus);
     return () => {
       window.removeEventListener('focus', onFocus);
     };
-  }, [key, refresh]);
+  }, [key, accountId, refresh]);
 
-  const current = stored?.key === key && key ? stored : null;
+  const current = useMemo(() => {
+    if (stored?.key === key && key) return stored;
+    if (!key) return null;
+    const cached = readQueryCache<WhatsAppLocalConfig>(whatsappCacheKey(key));
+    if (cached?.account_id === accountId && Array.isArray(cached.connections)) {
+      return { key, data: cached, error: null, refreshing: false };
+    }
+    return null;
+  }, [accountId, key, stored]);
   const value = useMemo<WhatsAppCapability>(() => {
     const connections = current?.data?.connections ?? emptyConnections;
     const connectionCount = connections.filter(

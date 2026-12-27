@@ -9,8 +9,9 @@ import {
 } from '@/lib/inbox/message-state';
 import { createClient } from '@/lib/supabase/client';
 import {
-  CONVERSATION_SELECT,
+  INBOX_CONVERSATION_SELECT,
   normalizeConversation,
+  type RawConversation,
 } from '@/lib/inbox/conversations';
 import type {
   Conversation,
@@ -167,7 +168,7 @@ function InboxPageInner() {
         const supabase = createClient();
         const { data, error } = await supabase
           .from('conversations')
-          .select(CONVERSATION_SELECT)
+          .select(INBOX_CONVERSATION_SELECT)
           .eq('id', convId)
           .eq('account_id', accountId)
           .maybeSingle();
@@ -183,7 +184,9 @@ function InboxPageInner() {
           return;
         }
         if (!data || deletedConvIdsRef.current.has(convId)) return;
-        const fetched = normalizeConversation(data);
+        const fetched = normalizeConversation(
+          data as unknown as RawConversation
+        );
         setConversations((prev) => {
           const existing = prev.find((c) => c.id === fetched.id);
           if (existing) {
@@ -473,7 +476,7 @@ function InboxPageInner() {
           const supabase = createClient();
           const { data, error } = await supabase
             .from('conversations')
-            .select(CONVERSATION_SELECT)
+            .select(INBOX_CONVERSATION_SELECT)
             .eq('id', deepLinkConvId)
             .eq('account_id', accountId)
             .maybeSingle();
@@ -481,7 +484,9 @@ function InboxPageInner() {
             autoSelectedForDeepLinkRef.current = null;
             return;
           }
-          const fetched = normalizeConversation(data);
+          const fetched = normalizeConversation(
+            data as unknown as RawConversation
+          );
           setConversations((prev) =>
             prev.some((c) => c.id === fetched.id) ? prev : [fetched, ...prev]
           );

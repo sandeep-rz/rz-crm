@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+  CONVERSATION_SELECT,
+  INBOX_CONVERSATION_SELECT,
   matchesContactFilters,
   matchesConnectionFilter,
   normalizeConversation,
@@ -30,6 +32,15 @@ function makeConversation(
       : undefined,
   };
 }
+
+describe('INBOX_CONVERSATION_SELECT', () => {
+  it('asks for list fields instead of every conversation and contact column', () => {
+    expect(INBOX_CONVERSATION_SELECT).toContain('last_message_text');
+    expect(INBOX_CONVERSATION_SELECT).toContain('contact:contacts(');
+    expect(INBOX_CONVERSATION_SELECT).not.toContain('*');
+    expect(CONVERSATION_SELECT).toContain('*');
+  });
+});
 
 describe('matchesConnectionFilter', () => {
   const a = { ...makeConversation(null), whatsapp_config_id: 'a' };

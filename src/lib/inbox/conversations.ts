@@ -9,6 +9,14 @@ import type { Conversation, Contact, Tag } from '@/types';
 export const CONVERSATION_SELECT =
   '*, contact:contacts(*, contact_tags(tags(*)))';
 
+/**
+ * Inbox list/thread select. The list only needs preview fields plus the
+ * contact identity used by search, tag filters, and the side panel.
+ * Full `*` rows made a 1 000-conversation payload ~2 MB and multi-second.
+ */
+export const INBOX_CONVERSATION_SELECT =
+  'id, user_id, account_id, contact_id, whatsapp_config_id, status, assigned_agent_id, last_message_text, last_message_at, unread_count, created_at, updated_at, ai_autoreply_disabled, ai_handoff_summary, contact:contacts(id, user_id, account_id, phone, name, email, company, avatar_url, wa_user_id, wa_username, blocked_at, created_at, updated_at, contact_tags(tags(id, user_id, name, color, created_at)))';
+
 /** Raw shape returned by {@link CONVERSATION_SELECT} before flattening. */
 type RawContact = Contact & { contact_tags?: { tags: Tag | null }[] };
 export type RawConversation = Omit<Conversation, 'contact'> & {

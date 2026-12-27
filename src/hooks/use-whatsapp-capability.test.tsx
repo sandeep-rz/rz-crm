@@ -7,6 +7,7 @@ import {
   useWhatsAppCapability,
   type WhatsAppCapability,
 } from './use-whatsapp-capability';
+import { clearQueryCache } from '@/lib/query/client-cache';
 const h = vi.hoisted(() => ({
   accountId: 'a' as string | null,
   userId: 'user',
@@ -65,6 +66,7 @@ beforeEach(() => {
   h.accountId = 'a';
   h.userId = 'user';
   fetcher.mockReset();
+  clearQueryCache();
   vi.stubGlobal('fetch', fetcher);
   host = document.createElement('div');
   document.body.append(host);

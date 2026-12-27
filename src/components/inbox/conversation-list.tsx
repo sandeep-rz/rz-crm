@@ -3,13 +3,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import {
-  CONVERSATION_SELECT,
+  INBOX_CONVERSATION_SELECT,
   matchesContactFilters,
   normalizeConversations,
   matchesConnectionFilter,
   type RawConversation,
 } from '@/lib/inbox/conversations';
-import { fetchAllPages } from '@/lib/supabase/paged-query';
+import { fetchInboxConversationPages } from '@/lib/inbox/conversation-pages';
 import { cn } from '@/lib/utils';
 import type { Conversation, ConversationStatus, Tag } from '@/types';
 import { Search, ChevronDown, X } from 'lucide-react';
@@ -107,24 +107,28 @@ export function ConversationList({
 
     (async () => {
       try {
-        // PostgREST caps a single response at 1 000 rows. A broadcast can
-        // create more conversations than that, and `last_message_at DESC`
-        // puts empty threads first unless nulls sort last — together those
-        // two defaults hid every real reply after the New Year send.
-        const data = await fetchAllPages<RawConversation>((from, to) =>
-          supabase
-            .from('conversations')
-            .select(CONVERSATION_SELECT)
-            .eq('account_id', accountId)
-            .order('last_message_at', { ascending: false, nullsFirst: false })
-            .order('id', { ascending: false })
-            .range(from, to)
+        // Paint the newest page first. Search and tag filters keep filling
+        // in as later pages arrive, without waiting on every nested row.
+        await fetchInboxConversationPages(
+          (from, to) =>
+            supabase
+              .from('conversations')
+              .select(INBOX_CONVERSATION_SELECT)
+              .eq('account_id', accountId)
+              .order('last_message_at', { ascending: false, nullsFirst: false })
+              .order('id', { ascending: false })
+              .range(from, to)
+              .then((result) => ({
+                data: (result.data ?? null) as RawConversation[] | null,
+                error: result.error,
+              })),
+          (pageRows) => {
+            if (cancelled) return;
+            onConversationsLoadedRef.current(normalizeConversations(pageRows));
+            setLoading(false);
+          },
+          { isCancelled: () => cancelled }
         );
-
-        if (cancelled) return;
-
-        onConversationsLoadedRef.current(normalizeConversations(data));
-        setLoading(false);
       } catch (error) {
         if (cancelled) return;
         const err = error as {

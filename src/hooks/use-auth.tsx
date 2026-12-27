@@ -21,6 +21,11 @@ import {
   isAccountRole,
   type AccountRole,
 } from '@/lib/auth/roles';
+import {
+  clearAuthWorkspaceCache,
+  readAuthWorkspaceCache,
+  writeAuthWorkspaceCache,
+} from '@/lib/auth/workspace-cache';
 
 interface Profile {
   id: string;
@@ -200,6 +205,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Shared across init, auth-state-change listener, and the exposed
   // refreshProfile() callback. Reads the current session's user id and
   // pulls the matching profile row along with its account summary.
+  const applyWorkspaceSnapshot = useCallback(
+    (snapshot: {
+      profile: Profile | null;
+      account: AccountSummary | null;
+      accounts: AccountMembership[];
+      statusDetail: string | null;
+    }) => {
+      setProfile(snapshot.profile);
+      setAccount(snapshot.account);
+      setAccounts(snapshot.accounts);
+      setStatusDetail(snapshot.statusDetail);
+      setProfileLoading(false);
+    },
+    []
+  );
+
   const fetchProfile = useCallback(async (userId: string) => {
     const supabase = createClient();
     setProfileLoading(true);
@@ -322,7 +343,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? data.account_role
           : null;
 
-        setProfile({
+        const nextProfile: Profile = {
           id: data.id,
           full_name: data.full_name,
           email: data.email,
@@ -335,23 +356,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           beta_features: data.beta_features ?? [],
           account_id: data.account_id ?? null,
           account_role: accountRole,
-        });
+        };
+        setProfile(nextProfile);
         setAccount(accountRow);
+        let nextDetail: string | null = null;
         if (
           (!data.account_id && accountRole) ||
           (data.account_id && !accountRole)
         ) {
           // A half-populated active-workspace pointer is always inconsistent.
-          setStatusDetail(
-            `profile ${data.id} has no ${!data.account_id ? 'account_id' : 'account_role'}`
-          );
+          nextDetail = `profile ${data.id} has no ${!data.account_id ? 'account_id' : 'account_role'}`;
+          setStatusDetail(nextDetail);
         } else if (!data.account_id && availableAccounts.length > 0) {
           // Null/null with no memberships is valid while an invited user is
           // completing onboarding. Memberships with no active pointer are not.
-          setStatusDetail(
-            `profile ${data.id} has memberships but no active workspace`
-          );
+          nextDetail = `profile ${data.id} has memberships but no active workspace`;
+          setStatusDetail(nextDetail);
         }
+        writeAuthWorkspaceCache({
+          userId,
+          profile: nextProfile,
+          account: accountRow,
+          accounts: availableAccounts,
+          statusDetail: nextDetail,
+        });
       } else {
         lastFetchedUserIdRef.current = null;
         setAccounts([]);
@@ -399,7 +427,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // (header, sidebar) can render from the user object alone,
           // profile enriches async. Callers that need to branch on
           // profile data gate on `profileLoading` instead.
-          fetchProfile(currentUser.id);
+          const cached = readAuthWorkspaceCache(currentUser.id);
+          if (cached?.profile) {
+            lastFetchedUserIdRef.current = currentUser.id;
+            applyWorkspaceSnapshot({
+              profile: cached.profile,
+              account: cached.account,
+              accounts: cached.accounts,
+              statusDetail: cached.statusDetail,
+            });
+          } else {
+            fetchProfile(currentUser.id);
+          }
         } else {
           // No user → no profile to load. Flip profileLoading off so
           // pages that gate on it don't wait forever on the logged-out
@@ -425,10 +464,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (currentUser) {
         if (currentUser.id !== lastFetchedUserIdRef.current) {
-          fetchProfile(currentUser.id);
+          const cached = readAuthWorkspaceCache(currentUser.id);
+          if (cached?.profile) {
+            lastFetchedUserIdRef.current = currentUser.id;
+            applyWorkspaceSnapshot({
+              profile: cached.profile,
+              account: cached.account,
+              accounts: cached.accounts,
+              statusDetail: cached.statusDetail,
+            });
+          } else {
+            fetchProfile(currentUser.id);
+          }
         }
       } else {
         lastFetchedUserIdRef.current = null;
+        clearAuthWorkspaceCache();
         setProfile(null);
         setAccount(null);
         setAccounts([]);
@@ -443,11 +494,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTimeout(safetyTimer);
       subscription.unsubscribe();
     };
-  }, [fetchProfile]);
+  }, [applyWorkspaceSnapshot, fetchProfile]);
 
   const signOut = useCallback(async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
+    clearAuthWorkspaceCache();
     setUser(null);
     setProfile(null);
     setAccount(null);
@@ -457,6 +509,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!user?.id) return;
+    clearAuthWorkspaceCache();
     await fetchProfile(user.id);
   }, [user, fetchProfile]);
 
@@ -486,6 +539,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         // Refresh the compatibility pointer, then reload the document to
         // discard every tenant-scoped client cache and realtime subscription.
+        clearAuthWorkspaceCache();
         await fetchProfile(user.id);
         window.location.reload();
       } finally {
@@ -518,6 +572,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // The RPC made the new workspace active. Refresh the compatibility
         // pointer, then discard all tenant-scoped caches/subscriptions exactly
         // as switchAccount does.
+        clearAuthWorkspaceCache();
         await fetchProfile(user.id);
         window.location.reload();
       } finally {

@@ -267,7 +267,7 @@ describe('confirming a website booking', () => {
     expect(link().next_check_at).toBeNull();
   });
 
-  it('tries again after a problem, but never when it may have been sent', async () => {
+  it('tries again after a problem, but never when it was sent', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     h.findBooking.mockRejectedValueOnce(new Error('down'));
@@ -281,7 +281,11 @@ describe('confirming a website booking', () => {
     expect(link().next_check_at).not.toBeNull();
     expect(link().confirmed_reservation_id).toBeNull();
 
-    h.sendText.mockRejectedValueOnce(new Error('timeout'));
+    h.sendText.mockRejectedValueOnce(new TypeError('fetch failed'));
+    await check();
+    expect(link().confirmed_reservation_id).toBeNull();
+
+    h.sendText.mockRejectedValueOnce(new Error('not saved'));
     await check();
     expect(link()).toMatchObject({
       confirmed_reservation_id: 'r1',

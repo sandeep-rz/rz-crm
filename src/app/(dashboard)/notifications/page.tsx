@@ -8,17 +8,17 @@ import {
   useNotificationQuery,
 } from '@/hooks/use-notification-query';
 import type { Notification } from '@/types';
-import { Bell, CheckCheck, Loader2, UserPlus } from 'lucide-react';
+import { Bell, CheckCheck, IndianRupee, Loader2, UserPlus } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 
-// Icon per notification type. Only one type exists today
-// (conversation_assigned) but this keeps future types a one-line add.
+// Icon per notification type.
 const TYPE_ICON: Record<Notification['type'], typeof Bell> = {
   conversation_assigned: UserPlus,
+  payment_attention: IndianRupee,
 };
 
 export default function NotificationsPage() {
@@ -222,7 +222,7 @@ export default function NotificationsPage() {
                       )}
                     </div>
                     {n.body && (
-                      <p className="text-muted-foreground mt-0.5 truncate text-xs">
+                      <p className="text-muted-foreground mt-0.5 line-clamp-4 text-xs">
                         {n.body}
                       </p>
                     )}

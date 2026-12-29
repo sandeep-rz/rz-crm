@@ -1,8 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { engineSendText } from '@/lib/flows/meta-send';
-import { MetaApiError } from '@/lib/whatsapp/meta-api';
 import { normalizePhone } from '@/lib/whatsapp/phone-utils';
-import { bookedMessage } from './confirmation';
+import { bookedMessage, shouldSendAgain } from './confirmation';
 import { loadBookingPms, type WebsiteBooking } from './pms';
 import { showDate } from './tools';
 
@@ -166,9 +165,8 @@ async function confirm(db: SupabaseClient, row: LinkRow): Promise<void> {
       aiGenerated: true,
     });
   } catch (err) {
-    // Refused for sure, so sending again cannot repeat a message.
-    if (!(err instanceof MetaApiError)) throw err;
-    console.warn('[booking link] confirmation was refused:', err.message);
+    if (!shouldSendAgain(err)) throw err;
+    console.warn('[booking link] confirmation was not sent:', err);
     await save(db, row, {
       confirmed_reservation_id: row.confirmed_reservation_id,
       next_check_at: inFuture(5 * MINUTE),

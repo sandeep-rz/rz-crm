@@ -1,3 +1,4 @@
+import { PAYMENT_BUBBLE_TEXT } from './booking-agent/payment-bubble';
 import { supabaseAdmin } from './admin-client';
 import { loadAiConfig } from './config';
 import { buildConversationContext, loadCurrentChat } from './context';
@@ -382,6 +383,10 @@ async function generateAutoReply(args: {
   });
 }
 
+/**
+ * A newer message gets its own answer, so the older run stays quiet. The payment bubble and
+ * media without text get none (`neq` skips empty text too), so they must not silence a question.
+ */
 async function hasNewerInbound(
   db: ReturnType<typeof supabaseAdmin>,
   conversationId: string,
@@ -392,6 +397,7 @@ async function hasNewerInbound(
     .select('message_id')
     .eq('conversation_id', conversationId)
     .eq('sender_type', 'customer')
+    .neq('content_text', PAYMENT_BUBBLE_TEXT)
     .order('created_at', { ascending: false })
     .limit(1);
   if (error || !data || data.length === 0) return false;

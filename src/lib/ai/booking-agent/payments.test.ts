@@ -10,7 +10,9 @@ const h = vi.hoisted(() => ({
   configurations: vi.fn(),
   cancel: vi.fn(),
   loadPms: vi.fn(),
+  push: vi.fn(),
 }));
+vi.mock('@/lib/push/send', () => ({ sendWebPushToAccount: h.push }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.sendText,
@@ -40,6 +42,7 @@ import { MetaApiError } from '@/lib/whatsapp/meta-api';
 import {
   checkDuePayments,
   createPaymentDesk,
+  expectsPaymentBubble,
   handlePaymentStatus,
 } from './payments';
 import { answerTap } from './taps';
@@ -83,7 +86,7 @@ const db = {
     };
     const chain = {
       select: () => chain,
-      insert: (row: Row) => ((inserted = row), chain),
+      insert: (row: Row | Row[]) => ((inserted = [row].flat()[0]), chain),
       update: (row: Row) => ((patch = row), chain),
       eq: (key: string, value: unknown) => (
         filters.push((row) => row[key] === value),
@@ -99,6 +102,10 @@ const db = {
       ),
       lte: (key: string, value: string) => (
         filters.push((row) => !!row[key] && (row[key] as string) <= value),
+        chain
+      ),
+      gte: (key: string, value: string) => (
+        filters.push((row) => (row[key] as string) >= value),
         chain
       ),
       order: (_key: string, options?: { ascending: boolean }) => (
@@ -225,6 +232,12 @@ beforeEach(async () => {
     booking_payments: [],
     messages: [],
     conversations: [{ id: 'c', account_id: 'a' }],
+    notifications: [],
+    account_members: [
+      { account_id: 'a', user_id: 'boss', role: 'owner' },
+      { account_id: 'a', user_id: 'staff', role: 'agent' },
+      { account_id: 'other', user_id: 'stranger', role: 'owner' },
+    ],
     whatsapp_config: [{ phone_number_id: 'pn', account_id: 'a' }],
     pms_properties: [
       {
@@ -427,6 +440,155 @@ describe('after the guest pays', () => {
     expect(tables.conversations[0].ai_handoff_summary).toContain('not found');
   });
 
+  const due = (extra = {}) =>
+    Object.assign(payments()[0], {
+      next_check_at: new Date(0).toISOString(),
+      ...extra,
+    });
+  const work = () => checkDuePayments(db, Date.now() + 1000);
+  const said = () => h.sendText.mock.calls.map(([sent]) => sent.text);
+
+  it('alerts the owner once, even when telling the guest takes two tries', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    state = { ...state, status: 'not_confirmed', refund_by: 'host' };
+    h.sendText.mockRejectedValueOnce(
+      new MetaApiError('busy', { httpStatus: 429 })
+    );
+    await update('captured', 'success');
+    due();
+    await work();
+    expect(h.sendText).toHaveBeenCalledTimes(2);
+    expect(h.push).toHaveBeenCalledOnce();
+    expect(tables.notifications).toEqual([
+      expect.objectContaining({
+        user_id: 'boss',
+        type: 'payment_attention',
+        conversation_id: 'c',
+        body: expect.stringContaining('Refund it'),
+      }),
+    ]);
+  });
+
+  it('corrects itself when a payment that was not found is booked later', async () => {
+    state.status = 'expired';
+    due({ paid_at: new Date(Date.now() - 11 * 60_000).toISOString() });
+    await work();
+    expect(said()).toEqual([expect.stringContaining('still confirming')]);
+    // Still nothing: keep looking, without repeating the message.
+    due();
+    await work();
+    expect(said()).toHaveLength(1);
+    expect(payments()[0].next_check_at).toBeTruthy();
+
+    state.status = 'booked';
+    due();
+    await work();
+    expect(said()[1]).toContain('booking is confirmed');
+    expect(tables.conversations[0].ai_handoff_summary).toContain(
+      'Do not refund'
+    );
+    expect(payments()[0]).toMatchObject({
+      status: 'booked',
+      next_check_at: null,
+    });
+  });
+
+  it('tells the host to refund when held money was collected after all', async () => {
+    state = { ...state, status: 'not_confirmed', refund_by: 'bank' };
+    await update('captured', 'success');
+    expect(said()[0]).toContain('your bank will release');
+    state.refund_by = 'host';
+    due();
+    await work();
+    expect(said()[1]).toContain('will return your money');
+    expect(tables.conversations[0].ai_handoff_summary).toContain('Refund it');
+    expect(payments()[0].next_check_at).toBeNull();
+  });
+
+  it('lets the host decide about a payment found after three hours', async () => {
+    const age = (hours: number) => ({
+      created_at: new Date(Date.now() - hours * 60 * 60_000).toISOString(),
+    });
+    const wait = () =>
+      (Date.parse(payments()[0].next_check_at as string) - Date.now()) / 60_000;
+    state.status = 'expired';
+    due({ status: 'not_confirmed', ...age(2) });
+    await work();
+    expect(wait()).toBeCloseTo(30, 0);
+    due(age(4));
+    await work();
+    expect(wait()).toBeCloseTo(12 * 60, 0);
+    expect(h.sendText).not.toHaveBeenCalled();
+
+    state = { ...state, status: 'not_confirmed', refund_by: 'host' };
+    due();
+    await work();
+    expect(said()).toEqual([expect.stringContaining('reached us late')]);
+    expect(tables.conversations[0].ai_handoff_summary).toContain(
+      'still want the room, or refund'
+    );
+    expect(payments()[0].next_check_at).toBeNull();
+  });
+
+  it('stops looking for a missing payment after three days', async () => {
+    state.status = 'expired';
+    due({
+      status: 'not_confirmed',
+      created_at: new Date(Date.now() - 73 * 60 * 60_000).toISOString(),
+    });
+    await work();
+    expect(payments()[0].next_check_at).toBeNull();
+    expect(h.sendText).not.toHaveBeenCalled();
+  });
+
+  it('confirms again after a broken connection or a crash', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    state.status = 'booked';
+    h.sendText.mockRejectedValueOnce(new TypeError('fetch failed'));
+    await update('captured', 'success');
+    due();
+    await work();
+    expect(h.sendText).toHaveBeenCalledTimes(2);
+    expect(payments()[0].next_check_at).toBeNull();
+
+    // Saved as booked, but the worker died before it could tell the guest.
+    due({ status: 'booked' });
+    await work();
+    expect(h.sendText).toHaveBeenCalledTimes(3);
+    expect(payments()[0].next_check_at).toBeNull();
+  });
+
+  it('never repeats a confirmation that was sent but could not be saved', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    state.status = 'booked';
+    h.sendText.mockRejectedValueOnce(new Error('message row not saved'));
+    await update('captured', 'success');
+    expect(payments()[0]).toMatchObject({
+      status: 'booked',
+      next_check_at: null,
+    });
+  });
+
+  it('confirms once when WhatsApp repeats itself before the first answer is out', async () => {
+    state.status = 'booked';
+    let sent = () => {};
+    h.sendText.mockReturnValueOnce(new Promise<void>((done) => (sent = done)));
+    const first = update('captured', 'success');
+    await vi.waitFor(() => expect(h.sendText).toHaveBeenCalledOnce());
+    await update('captured', 'success');
+    sent();
+    await first;
+    expect(h.sendText).toHaveBeenCalledOnce();
+  });
+
+  it('stops checking a request that was replaced and never paid', async () => {
+    state.status = 'expired';
+    due({ status: 'replaced' });
+    await work();
+    expect(payments()[0].next_check_at).toBeNull();
+    expect(h.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('offers a new try when the time ran out, and still books a late payment', async () => {
     payments()[0].next_check_at = new Date(0).toISOString();
     state.status = 'expired';
@@ -494,4 +656,16 @@ describe('after the guest pays', () => {
       reply: expect.stringContaining('is booked'),
     });
   });
+});
+
+it('expects a payment bubble only in a chat with a recent payment request', async () => {
+  const minutesAgo = (n: number) =>
+    new Date(Date.now() - n * 60_000).toISOString();
+  tables.booking_payments = [
+    { id: 'a', conversation_id: 'paying', created_at: minutesAgo(5) },
+    { id: 'b', conversation_id: 'old', created_at: minutesAgo(45) },
+  ];
+  expect(await expectsPaymentBubble(db, 'paying')).toBe(true);
+  expect(await expectsPaymentBubble(db, 'old')).toBe(false);
+  expect(await expectsPaymentBubble(db, 'other')).toBe(false);
 });

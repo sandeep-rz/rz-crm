@@ -22,7 +22,9 @@ import { reopenClosedConversation } from '@/lib/conversations/reopen';
 import { runAutomationsForTrigger } from '@/lib/automations/engine';
 import { dispatchInboundToFlows } from '@/lib/flows/engine';
 import { readTap } from '@/lib/ai/booking-agent/cards';
+import { PAYMENT_BUBBLE_TEXT } from '@/lib/ai/booking-agent/payment-bubble';
 import {
+  expectsPaymentBubble,
   handlePaymentStatus,
   type PaymentStatus,
 } from '@/lib/ai/booking-agent/payments';
@@ -736,20 +738,27 @@ async function processMessage(
   }
 
   // Parse message content based on type
+  const parsed = await parseMessageContent(
+    message,
+    accessToken,
+    mirrorMedia ? { accountId } : null,
+    whatsappConfigId
+  );
   const {
-    contentText,
     mediaUrl,
     mediaType,
     interactiveReplyId,
     errorCode,
     errorTitle,
     errorDetails,
-  } = await parseMessageContent(
-    message,
-    accessToken,
-    mirrorMedia ? { accountId } : null,
-    whatsappConfigId
-  );
+  } = parsed;
+  // The guest only paid. The payment update answers them, so nothing else should.
+  const isPaymentBubble =
+    parsed.unreadable &&
+    (await expectsPaymentBubble(supabaseAdmin(), conversation.id));
+  const contentText = isPaymentBubble
+    ? PAYMENT_BUBBLE_TEXT
+    : parsed.contentText;
 
   // Resolve swipe-reply context if present. A missing parent is fine —
   // we just store NULL and the UI renders the message without a quote.
@@ -959,27 +968,29 @@ async function processMessage(
   // so the durable stage can retry. Accounts with no active flows take the runner's early-exit "no_match" path
   // basically for free (one indexed SELECT for the active run).
   // ============================================================
-  const flowResult = await deliveryStage(supabaseAdmin(), receipt, 'flow', () =>
-    dispatchInboundToFlows({
-      accountId,
-      userId: configOwnerUserId,
-      contactId: contactRecord.id,
-      conversationId: conversation.id,
-      message: interactiveReplyId
-        ? {
-            kind: 'interactive_reply',
-            reply_id: interactiveReplyId,
-            reply_title: contentText ?? '',
-            meta_message_id: message.id,
-          }
-        : {
-            kind: 'text',
-            text: contentText ?? message.text?.body ?? '',
-            meta_message_id: message.id,
-          },
-      isFirstInboundMessage,
-    })
-  );
+  const flowResult = isPaymentBubble
+    ? { consumed: true }
+    : await deliveryStage(supabaseAdmin(), receipt, 'flow', () =>
+        dispatchInboundToFlows({
+          accountId,
+          userId: configOwnerUserId,
+          contactId: contactRecord.id,
+          conversationId: conversation.id,
+          message: interactiveReplyId
+            ? {
+                kind: 'interactive_reply',
+                reply_id: interactiveReplyId,
+                reply_title: contentText ?? '',
+                meta_message_id: message.id,
+              }
+            : {
+                kind: 'text',
+                text: contentText ?? message.text?.body ?? '',
+                meta_message_id: message.id,
+              },
+          isFirstInboundMessage,
+        })
+      );
   const flowConsumed = flowResult.consumed;
 
   // Fire any automations that react to this webhook event. All dispatches
@@ -1128,6 +1139,8 @@ async function parseMessageContent(
   errorCode: number | null;
   errorTitle: string | null;
   errorDetails: string | null;
+  /** WhatsApp said it cannot share this message. */
+  unreadable: boolean;
 }> {
   // getMediaUrl signature is (mediaId, accessToken) — earlier code had
   // the args swapped, so every verification hit an invalid Meta URL and
@@ -1188,6 +1201,7 @@ async function parseMessageContent(
     errorCode: null as number | null,
     errorTitle: null as string | null,
     errorDetails: null as string | null,
+    unreadable: false,
   };
 
   switch (message.type) {
@@ -1327,6 +1341,7 @@ async function parseMessageContent(
         errorCode: reason?.code ?? null,
         errorTitle: reason?.title ?? null,
         errorDetails: reason?.error_data?.details ?? reason?.message ?? null,
+        unreadable: !!reason,
       };
     }
   }

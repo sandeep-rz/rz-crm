@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   dispatchInboundToAiReply: vi.fn(),
   dispatchWebhookEvent: vi.fn(),
   notifyInboundMessagePush: vi.fn(),
+  expectsPaymentBubble: vi.fn(async () => false),
   state: {
     // Result the message upsert's .select() resolves to. A genuine insert
     // returns the row; a replayed delivery conflicts and returns [].
@@ -69,6 +70,10 @@ vi.mock('@/lib/whatsapp/webhook-runtime', () => ({
     _stage: unknown,
     action: () => Promise<unknown>
   ) => action(),
+}));
+vi.mock('@/lib/ai/booking-agent/payments', () => ({
+  expectsPaymentBubble: h.expectsPaymentBubble,
+  handlePaymentStatus: vi.fn(),
 }));
 vi.mock('next/server', () => ({
   after: (cb: () => Promise<void> | void) => {
@@ -1385,5 +1390,51 @@ it('preserves Meta unsupported-message reasons inside the existing idempotent in
     error_details: 'Please ask the sender to resend as a regular photo.',
     content_text:
       '[Unsupported message type: unsupported — Please ask the sender to resend as a regular photo.]',
+  });
+});
+
+describe('the unreadable bubble WhatsApp adds when a guest pays', () => {
+  const bubble = {
+    id: 'wamid.paid',
+    from: '14155550123',
+    timestamp: '1700000000',
+    type: 'errors',
+    errors: [{ code: 131051, title: 'Unsupported message received' }],
+  };
+  const contentTriggers = () =>
+    h.runAutomationsForTrigger.mock.calls
+      .map(([args]) => args.triggerType)
+      .filter((type) =>
+        ['new_message_received', 'keyword_match'].includes(type)
+      );
+
+  it('is shown clearly in the inbox and gets no reply', async () => {
+    h.expectsPaymentBubble.mockResolvedValueOnce(true);
+    await runWebhook(bubble);
+    expect(h.state.upsertCalls[0].row).toMatchObject({
+      content_text: "WhatsApp payment message. Details can't be shown here.",
+      error_code: 131051,
+    });
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled();
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled();
+    expect(contentTriggers()).toEqual([]);
+  });
+
+  it('is still answered when no payment was requested', async () => {
+    await runWebhook(bubble);
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledOnce();
+  });
+
+  it('never hides what a guest typed during a payment', async () => {
+    h.expectsPaymentBubble.mockClear();
+    await runWebhook({
+      id: 'wamid.text',
+      from: '14155550123',
+      timestamp: '1700000000',
+      type: 'text',
+      text: { body: 'Is breakfast included?' },
+    });
+    expect(h.expectsPaymentBubble).not.toHaveBeenCalled();
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledOnce();
   });
 });

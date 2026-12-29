@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ChatMessage } from './types';
 import { aiContextMessageLimit } from './defaults';
+import { PAYMENT_BUBBLE_TEXT } from './booking-agent/payment-bubble';
 
 interface DbMessage {
   sender_type: 'customer' | 'agent' | 'bot';
@@ -77,7 +78,9 @@ async function loadMessages(
 
 const toChat = (rows: DbMessage[]): ChatMessage[] =>
   rows
-    .filter((m) => m.content_text && m.content_text.trim())
+    .filter(
+      (m) => m.content_text?.trim() && m.content_text !== PAYMENT_BUBBLE_TEXT
+    )
     .map((m) => ({
       role: m.sender_type === 'customer' ? 'user' : 'assistant',
       content: m.content_text!.trim(),

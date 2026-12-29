@@ -103,7 +103,8 @@ export function AiThreadBanner({
   );
 
   // Account has no auto-reply → nothing to show. (Still loading → nothing.)
-  if (!autoReplyOn) return null;
+  // A note left for the host is always shown: it can be about a guest's money.
+  if (!autoReplyOn && !(paused && handoffSummary)) return null;
 
   // Paused here (a human took over, or the model handed off).
   if (paused) {
@@ -113,7 +114,7 @@ export function AiThreadBanner({
           <p className="text-foreground font-medium">{t('pausedTitle')}</p>
           {handoffSummary && (
             <p
-              className="text-muted-foreground truncate"
+              className="text-muted-foreground line-clamp-4"
               title={handoffSummary}
             >
               {handoffSummary}

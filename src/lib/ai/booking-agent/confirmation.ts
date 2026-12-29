@@ -1,3 +1,4 @@
+import { MetaApiError } from '@/lib/whatsapp/meta-api';
 import type { Guests } from './pms';
 import { money, showGuests } from './tools';
 
@@ -29,3 +30,11 @@ export function bookedMessage(booking: {
     .filter(Boolean)
     .join('\n\n');
 }
+
+/**
+ * WhatsApp refused the message, or the connection to it broke. After a broken connection the
+ * message may still have arrived, but a confirmation twice is better than none.
+ */
+export const shouldSendAgain = (err: unknown) =>
+  err instanceof MetaApiError ||
+  (err instanceof TypeError && err.message === 'fetch failed');

@@ -14,13 +14,14 @@ import {
 } from '@/lib/whatsapp/meta-api';
 import { normalizePhone } from '@/lib/whatsapp/phone-utils';
 import { loadAiConfig } from '../config';
+import { alertHost } from './host-alert';
 import {
   stayButton,
   withButtons,
   type BookingMessage,
   type StayChoice,
 } from './cards';
-import { bookedMessage } from './confirmation';
+import { bookedMessage, shouldSendAgain } from './confirmation';
 import {
   loadBookingPms,
   type BookingPms,
@@ -69,6 +70,8 @@ export interface PaymentDesk {
 export interface PaymentUpdate {
   text: string;
   message?: BookingMessage;
+  /** Not the last word: the money can still arrive or be collected. */
+  open?: boolean;
 }
 
 type Status =
@@ -93,6 +96,9 @@ const COLUMNS =
   'id,account_id,conversation_id,contact_id,user_id,reference,status,choice,guest,expires_at,paid_at,next_check_at,created_at';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+/** Same limits as the PMS: later payments are not booked, and then no longer looked for. */
+const BOOKABLE_FOR = 3 * 60 * MINUTE;
+const PAYMENT_LIFE = 3 * DAY;
 const inFuture = (ms: number) => new Date(Date.now() + ms).toISOString();
 
 export function createPaymentDesk(
@@ -144,7 +150,10 @@ export function createPaymentDesk(
     check: async () => {
       const row = await latest();
       if (!row || Date.now() - Date.parse(row.created_at) > DAY) return null;
-      return (await resolvePayment(db, pms, row)) ?? currentState(db, row);
+      const update = await resolvePayment(db, pms, row);
+      if (!update) return currentState(db, row);
+      await markTold(db, row, update);
+      return update;
     },
 
     request: async (input) => {
@@ -297,8 +306,10 @@ export async function resolvePayment(
   pms: Pick<BookingPms, 'readPayment'>,
   row: PaymentRow
 ): Promise<PaymentUpdate | null> {
-  if (['booked', 'cancelled', 'not_confirmed'].includes(row.status))
-    return null;
+  // A next check on a final status means something is left: an answer that was never sent, or
+  // money that can still arrive.
+  const isFinal = ['booked', 'cancelled', 'not_confirmed'].includes(row.status);
+  if (isFinal && !row.next_check_at) return null;
   const state = await pms.readPayment(row.id);
   const paidFor = row.paid_at ? Date.now() - Date.parse(row.paid_at) : 0;
   if (
@@ -311,21 +322,46 @@ export async function resolvePayment(
   }
   const missing = state.status === 'expired' && !!row.paid_at;
   const status: Status = missing ? 'not_confirmed' : state.status;
+  const open = status === 'not_confirmed' && state.refund_by !== 'host';
+  if (row.status === 'not_confirmed' && (open || status === 'expired')) {
+    await checkLater(db, row);
+    return null;
+  }
+  if (status === 'expired' && row.status !== 'pending') {
+    await stopChecking(db, row);
+    return null;
+  }
+  // The same answer again is only for the background check, once it is due. WhatsApp repeats
+  // its updates while the first one is still being answered.
+  if (status === row.status && Date.parse(row.next_check_at!) > Date.now())
+    return null;
+  // An expired, replaced or unconfirmed payment can still turn out to be paid.
+  const from: Status[] =
+    status === 'expired' ? ['pending'] : ['pending', 'expired', 'replaced'];
+  if (row.status === status || status === 'booked' || status === 'cancelled')
+    from.push('not_confirmed');
+  if (row.status === 'booked') from.push('booked');
   const { data: claimed, error } = await db
     .from(TABLE)
-    .update({ status, next_check_at: null })
+    .update({
+      status,
+      // Cleared once the guest is told, so a crash in between is noticed.
+      next_check_at: status === 'cancelled' ? null : inFuture(3 * MINUTE),
+    })
     .eq('id', row.id)
-    // An expired or replaced payment can still turn out to be paid.
-    .in(
-      'status',
-      status === 'expired' ? ['pending'] : ['pending', 'expired', 'replaced']
-    )
+    .in('status', from)
     .select('id');
   if (error) throw error;
   if (!claimed?.length || status === 'cancelled') return null;
 
   const { room, dates, amount, stay } = row.choice;
-  if (status === 'booked')
+  if (status === 'booked') {
+    if (row.status === 'not_confirmed')
+      await callHost(
+        db,
+        row,
+        `Good news: the payment of ₹${amount} (${row.reference}) for ${room} has arrived and the stay is now booked. Do not refund it.`
+      );
     return {
       text: bookedMessage({
         title: '✅ Payment received. Your booking is confirmed!',
@@ -337,6 +373,7 @@ export async function resolvePayment(
         url: state.booking_url,
       }),
     };
+  }
   if (status === 'expired') {
     const text = `The time to pay for *${room}* has ended, so it is not booked. Would you like to try again?`;
     return {
@@ -345,20 +382,39 @@ export async function resolvePayment(
     };
   }
 
+  const byBank = state.refund_by === 'bank';
+  if (!missing && Date.now() - Date.parse(row.created_at) > BOOKABLE_FOR) {
+    await callHost(
+      db,
+      row,
+      byBank
+        ? `The guest's payment of ₹${amount} (${row.reference}) for ${room} came too late, so the stay was not booked. The money was not collected and goes back on its own.`
+        : `The guest's payment of ₹${amount} (${row.reference}) for ${room} came too late, so the stay was not booked. Ask the guest if they still want the room, or refund it from your Razorpay account.`
+    );
+    return {
+      open,
+      text: `Your payment for *${room}* reached us late, so it is not booked. ${
+        byBank
+          ? 'The payment was not collected, and your bank will release the money.'
+          : 'The host has been told and will reply here about your stay or a refund.'
+      }`,
+    };
+  }
   await callHost(
     db,
     row,
     missing
       ? `WhatsApp reported a payment of ₹${amount} (${row.reference}) for ${room}, but it was not found in your Razorpay account. The booking was not made. Check which account the WhatsApp payment configuration is linked to.`
-      : state.refund_by === 'bank'
+      : byBank
         ? `The guest tried to pay ₹${amount} (${row.reference}) for ${room}, but the room was no longer available. The money was not collected and goes back on its own.`
         : `The guest paid ₹${amount} (${row.reference}) for ${room}, but the booking could not be made. Refund it from your Razorpay account.`
   );
   return {
+    open,
     text: missing
       ? `We are still confirming your payment for *${room}*, so it is not booked yet. The host has been told and will reply here.`
       : `Sorry, *${room}* could not be booked, because it was no longer available when your payment came in. ${
-          state.refund_by === 'bank'
+          byBank
             ? 'The payment was not collected, and your bank will release the money.'
             : 'The host has been told and will return your money.'
         }`,
@@ -387,32 +443,77 @@ async function currentState(
   return { text: texts[(data?.status as Status) ?? row.status] };
 }
 
+/** Nothing is left to do, unless the payment moved on meanwhile. */
+async function stopChecking(db: SupabaseClient, row: PaymentRow) {
+  const { error } = await db
+    .from(TABLE)
+    .update({ next_check_at: null })
+    .eq('id', row.id)
+    .eq('status', row.status);
+  if (error) throw error;
+}
+
+async function markTold(
+  db: SupabaseClient,
+  row: PaymentRow,
+  update: PaymentUpdate
+) {
+  const { error } = await db
+    .from(TABLE)
+    .update({ next_check_at: update.open ? inFuture(5 * MINUTE) : null })
+    .eq('id', row.id)
+    .in('status', ['booked', 'expired', 'not_confirmed']);
+  if (error) throw error;
+}
+
 async function checkLater(db: SupabaseClient, row: PaymentRow) {
-  const old = Date.now() - Date.parse(row.created_at) > DAY;
+  const age = Date.now() - Date.parse(row.created_at);
+  const told = row.status === 'not_confirmed';
+  const old = age > (told ? PAYMENT_LIFE : DAY);
   const { error } = await db
     .from(TABLE)
     .update({
       next_check_at: old
         ? null
         : inFuture(
-            row.paid_at
-              ? MINUTE
-              : Date.parse(row.expires_at) > Date.now()
-                ? 3 * MINUTE
-                : 5 * MINUTE
+            told
+              ? age < 30 * MINUTE
+                ? 5 * MINUTE
+                : age < BOOKABLE_FOR
+                  ? 30 * MINUTE
+                  : 12 * 60 * MINUTE
+              : row.paid_at
+                ? MINUTE
+                : Date.parse(row.expires_at) > Date.now()
+                  ? 3 * MINUTE
+                  : 5 * MINUTE
           ),
     })
     .eq('id', row.id)
-    .in('status', ['pending', 'expired', 'replaced']);
+    .in(
+      'status',
+      told ? ['not_confirmed'] : ['pending', 'expired', 'replaced']
+    );
   if (error) throw error;
 }
 
-/** Stop the AI in this chat and leave the host a note, like any other handoff. */
+/** Stop the AI in this chat, leave the host a note there and alert them. */
 async function callHost(db: SupabaseClient, row: PaymentRow, note: string) {
-  const config = await loadAiConfig(db, row.account_id).catch(() => null);
+  const summary = `⚠️ ${note}`;
+  const [config, { data: chat }] = await Promise.all([
+    loadAiConfig(db, row.account_id).catch(() => null),
+    db
+      .from('conversations')
+      .select('ai_handoff_summary')
+      .eq('id', row.conversation_id)
+      .eq('account_id', row.account_id)
+      .maybeSingle(),
+  ]);
+  // Telling the guest is tried again when WhatsApp refuses. The host needs one alert.
+  if (chat?.ai_handoff_summary === summary) return;
   const { error } = await db
     .from('conversations')
-    .update({ ai_autoreply_disabled: true, ai_handoff_summary: `⚠️ ${note}` })
+    .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
     .eq('id', row.conversation_id)
     .eq('account_id', row.account_id);
   if (error) console.error('[booking payment] host was not told:', error);
@@ -423,6 +524,12 @@ async function callHost(db: SupabaseClient, row: PaymentRow, note: string) {
       .eq('id', row.conversation_id)
       .eq('account_id', row.account_id)
       .is('assigned_agent_id', null);
+  await alertHost(db, {
+    accountId: row.account_id,
+    conversationId: row.conversation_id,
+    contactId: row.contact_id,
+    body: note,
+  });
 }
 
 /** Check one payment and message the guest. Never throws: it is tried again later. */
@@ -435,15 +542,19 @@ async function settle(db: SupabaseClient, row: PaymentRow): Promise<void> {
     try {
       await tellGuest(row, update);
     } catch (err) {
-      // Refused for sure, so telling the guest again cannot repeat a message.
-      if (!(err instanceof MetaApiError)) throw err;
-      console.warn('[booking payment] update was refused:', err.message);
-      if (Date.now() - Date.parse(row.created_at) < DAY)
+      console.warn('[booking payment] update was not sent:', err);
+      if (
+        shouldSendAgain(err) &&
+        Date.now() - Date.parse(row.created_at) < DAY
+      ) {
         await db
           .from(TABLE)
           .update({ status: row.status, next_check_at: inFuture(5 * MINUTE) })
           .eq('id', row.id);
+        return;
+      }
     }
+    await markTold(db, row, update);
   } catch (err) {
     console.error(
       '[booking payment] check failed:',
@@ -465,6 +576,25 @@ async function tellGuest(row: PaymentRow, update: PaymentUpdate) {
   if (update.message)
     await engineSendBookingMessage({ ...target, payload: update.message });
   else await engineSendText({ ...target, aiGenerated: true });
+}
+
+/**
+ * Paying adds a bubble to the chat that WhatsApp delivers as an unreadable message. True when
+ * the chat has a payment request that could still be paid, or was paid just now.
+ */
+export async function expectsPaymentBubble(
+  db: SupabaseClient,
+  conversationId: string
+): Promise<boolean> {
+  const { data, error } = await db
+    .from(TABLE)
+    .select('id')
+    .eq('conversation_id', conversationId)
+    .gte('created_at', new Date(Date.now() - 30 * MINUTE).toISOString())
+    .limit(1);
+  // The message itself must still reach the inbox.
+  if (error) console.warn('[booking payment] lookup failed:', error.message);
+  return !!data?.length;
 }
 
 /** `statuses[]` entry with `type: "payment"`. */

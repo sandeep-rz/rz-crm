@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { PAYMENT_BUBBLE_TEXT } from './booking-agent/payment-bubble';
 import type { AiConfig } from './types';
 
 // Shared, hoisted mock state so the module mocks can close over it.
@@ -29,7 +30,11 @@ const h = vi.hoisted(() => ({
     updatePayload: null as Record<string, unknown> | null,
     updates: [] as { payload: Record<string, unknown>; isNull: string[] }[],
     rpcCalls: [] as { name: string; args: unknown }[],
-    latestInbound: [] as { message_id: string }[],
+    /** Newest first. */
+    latestInbound: [] as {
+      message_id: string;
+      content_text?: string | null;
+    }[],
   },
 }));
 
@@ -89,12 +94,25 @@ vi.mock('./admin-client', () => ({
         return chain;
       }
       if (table === 'messages') {
+        let skipped = '';
         const chain = {
           select: () => chain,
           eq: () => chain,
+          // SQL: `<>` also drops rows without text.
+          neq: (_column: string, text: string) => {
+            skipped = text;
+            return chain;
+          },
           order: () => chain,
           limit: () =>
-            Promise.resolve({ data: h.state.latestInbound, error: null }),
+            Promise.resolve({
+              data: h.state.latestInbound
+                .filter(
+                  (m) => m.content_text !== null && m.content_text !== skipped
+                )
+                .slice(0, 1),
+              error: null,
+            }),
         };
         return chain;
       }
@@ -241,6 +259,16 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.generateReply).toHaveBeenCalledTimes(1);
     expect(h.state.rpcCalls).toHaveLength(1);
     expect(h.engineSendText).not.toHaveBeenCalled();
+  });
+
+  it('still answers when only the payment bubble or a photo came after', async () => {
+    h.state.latestInbound = [
+      { message_id: 'wamid.photo', content_text: null },
+      { message_id: 'wamid.paid', content_text: PAYMENT_BUBBLE_TEXT },
+      { message_id: 'wamid.inbound-1', content_text: 'Is breakfast included?' },
+    ];
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.engineSendText).toHaveBeenCalledOnce();
   });
 
   it('leaves the reply to the newer run when another inbound arrived', async () => {

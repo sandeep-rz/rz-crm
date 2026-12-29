@@ -158,6 +158,22 @@ export const BOOKING_TOOLS: AiTool[] = [
       'Tells the guest whether the payment requested in this chat has arrived and the booking is confirmed.',
     parameters: { type: 'object', properties: {} },
   },
+  {
+    name: 'ask_host',
+    description:
+      'Asks the host something you cannot answer yourself, while you keep helping the guest. The host sees it on their phone and answers in this chat.',
+    parameters: {
+      type: 'object',
+      properties: {
+        question: {
+          type: 'string',
+          description:
+            'What the host needs to answer or look at, in one short English sentence. Name the room and dates if they matter.',
+        },
+      },
+      required: ['question'],
+    },
+  },
 ];
 
 /** `reply` ends the turn with a message written by us. `result` goes back to the model. */
@@ -169,7 +185,7 @@ export type ToolOutcome =
       fallback?: string;
       handoff?: boolean;
     }
-  | { result: string };
+  | { result: string; hostQuestion?: string };
 
 class ToolInputError extends Error {}
 
@@ -213,6 +229,16 @@ export async function runBookingTool(
       return update
         ? { reply: update.text, message: update.message }
         : failed('No payment was requested in this chat.');
+    }
+    if (call.name === 'ask_host') {
+      const question =
+        typeof call.args.question === 'string' ? call.args.question.trim() : '';
+      if (!question) throw new ToolInputError('question is missing.');
+      return {
+        result:
+          'The host will be told. Now tell the guest in one short line that you have asked the host, who will answer here. Do not guess the answer.',
+        hostQuestion: question.slice(0, 300),
+      };
     }
     throw new ToolInputError('Unknown tool.');
   } catch (err) {

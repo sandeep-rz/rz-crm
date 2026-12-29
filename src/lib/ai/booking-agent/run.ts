@@ -46,6 +46,9 @@ export async function runBookingAgent(args: {
   const rounds: AiToolRound[] = [];
   let usage: AiUsage | null = null;
   let correction = '';
+  const questions = new Set<string>();
+  const forHost = () =>
+    questions.size > 0 ? { hostQuestion: [...questions].join(' ') } : {};
   const handoff = (text = ''): GenerateResult => ({
     text,
     handoff: true,
@@ -67,7 +70,7 @@ export async function runBookingAgent(args: {
       const reply = parseGeneration(step.text, usage);
       if (reply.handoff) return handoff();
       const unknown = unsupportedClaims(reply.text, sources);
-      if (unknown.length === 0) return reply;
+      if (unknown.length === 0) return { ...reply, ...forHost() };
       if (correction) return handoff();
       correction = `\n\nYour last draft was not sent: it contained ${unknown.join(', ')}, which no tool returned. Use only amounts and links from tools, or leave them out.`;
       // Claude rejects its earlier thinking once the prompt before it changes.
@@ -78,6 +81,9 @@ export async function runBookingAgent(args: {
     const outcomes = await Promise.all(
       step.calls.map((call) => runBookingTool(pms, messages, call, args.desk))
     );
+    for (const outcome of outcomes)
+      if ('hostQuestion' in outcome && outcome.hostQuestion)
+        questions.add(outcome.hostQuestion);
     const final = outcomes.find((o) => 'reply' in o);
     if (final && 'reply' in final)
       return final.handoff
@@ -86,6 +92,7 @@ export async function runBookingAgent(args: {
             text: final.reply,
             handoff: false,
             usage,
+            ...forHost(),
             ...(final.message ? { message: final.message } : {}),
             ...(final.fallback ? { fallback: final.fallback } : {}),
           };

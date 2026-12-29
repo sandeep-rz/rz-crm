@@ -6,8 +6,8 @@ import {
   RATE_LIMITS,
 } from '@/lib/rate-limit';
 import { decrypt } from '@/lib/whatsapp/encryption';
-import { validateAiCredentials } from '@/lib/ai/validate';
-import { AiError, type AiProvider } from '@/lib/ai/types';
+import { canTakeBookings, validateAiCredentials } from '@/lib/ai/validate';
+import { AiError, type AiConfig, type AiProvider } from '@/lib/ai/types';
 import { normalizeOpenAiCompatibleBaseUrl } from '@/lib/ai/providers/openai-compatible';
 import { canReuseStoredAiKey } from '@/lib/ai/stored-key';
 import { getT } from '@/lib/i18n/translate';
@@ -21,7 +21,7 @@ const t = getT('Api');
  * "Test key" button: validate a candidate provider/model/key against
  * the provider WITHOUT saving. When `api_key` is omitted the stored
  * key is used, so an admin can re-test an existing config (e.g. after
- * changing the model). Returns `{ ok: true }` on success, 400 with the
+ * changing the model). Returns `{ ok: true, can_book }` on success, 400 with the
  * provider's message on failure.
  */
 export async function POST(request: Request) {
@@ -127,19 +127,20 @@ export async function POST(request: Request) {
       }
     }
 
+    const config: AiConfig = {
+      provider,
+      model,
+      apiKey: apiKeyPlain,
+      baseUrl,
+      systemPrompt: null,
+      isActive: true,
+      autoReplyEnabled: false,
+      autoReplyMaxPerConversation: 1,
+      handoffAgentId: null,
+      embeddingsApiKey: null,
+    };
     try {
-      await validateAiCredentials({
-        provider,
-        model,
-        apiKey: apiKeyPlain,
-        baseUrl,
-        systemPrompt: null,
-        isActive: true,
-        autoReplyEnabled: false,
-        autoReplyMaxPerConversation: 3,
-        handoffAgentId: null,
-        embeddingsApiKey: null,
-      });
+      await validateAiCredentials(config);
     } catch (err) {
       if (err instanceof AiError) {
         return NextResponse.json(
@@ -154,7 +155,10 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({
+      ok: true,
+      can_book: await canTakeBookings(supabaseAdmin(), accountId, config),
+    });
   } catch (err) {
     return toErrorResponse(err);
   }

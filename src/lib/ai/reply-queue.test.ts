@@ -13,6 +13,7 @@ vi.mock('./auto-reply', () => ({
 vi.mock('./booking-agent/host-alert', () => ({ alertHost: h.alert }));
 
 import { MetaApiError } from '@/lib/whatsapp/meta-api';
+import { AiError } from './types';
 import { queueAiReply, runDueReplies } from './reply-queue';
 
 const JOB = {
@@ -121,6 +122,17 @@ describe('runDueReplies', () => {
         body: expect.stringContaining('could not answer'),
       })
     );
+  });
+
+  it.each([
+    ['invalid_key', 'key no longer works'],
+    ['no_credit', 'no credit left'],
+    ['model_not_found', 'recommended model'],
+  ])('tells the host at once about %s', async (code, words) => {
+    h.answer.mockRejectedValue(new AiError('refused', { code }));
+    await run();
+    expect(finished()).toEqual(['drop']);
+    expect(h.alert.mock.calls[0][1].body).toContain(words);
   });
 
   it('repeats a refused send, but never an unclear one', async () => {

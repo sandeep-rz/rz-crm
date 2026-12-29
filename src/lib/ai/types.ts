@@ -75,6 +75,8 @@ export interface GenerateResult {
   fallback?: string;
   /** True when the model asked to hand off to a human (auto-reply mode). */
   handoff: boolean;
+  /** What the AI promised to check with the host, who is told once the reply is sent. */
+  hostQuestion?: string;
   /** Provider token usage for this call, or null when unavailable. */
   usage: AiUsage | null;
 }

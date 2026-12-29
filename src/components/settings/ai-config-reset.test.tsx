@@ -27,6 +27,9 @@ vi.mock('./ai-knowledge', () => ({
     <div data-testid="knowledge-key">{String(hasEmbeddingsKey)}</div>
   ),
 }));
+vi.mock('./ai-whatsapp-payments', () => ({
+  AiWhatsAppPaymentsCard: () => null,
+}));
 let root: Root, host: HTMLDivElement;
 function input(id: string, value: string) {
   const element = host.querySelector<HTMLInputElement>(`#${id}`)!;
@@ -89,4 +92,23 @@ it('clears stored and edited embeddings-key state after removing AI configuratio
   const save = h.fetch.mock.calls.find(([, init]) => init?.method === 'POST');
   expect(save).toBeDefined();
   expect(JSON.parse(save![1].body)).not.toHaveProperty('embeddings_api_key');
+});
+
+it('shows the model name only when it is not the recommended one', async () => {
+  await act(async () => root.render(<AiConfig />));
+  expect(host.querySelector<HTMLInputElement>('#ai-model')!.value).toBe(
+    'gpt-4.1-mini'
+  );
+  await act(() => root.unmount());
+  root = createRoot(host);
+  h.fetch.mockResolvedValue(Response.json({ configured: false }));
+  await act(async () => root.render(<AiConfig />));
+  expect(host.querySelector('#ai-model')).toBeNull();
+  expect(host.querySelector<HTMLInputElement>('#ai-max')!.value).toBe('20');
+  expect(
+    Array.from(host.querySelectorAll('ol a')).map((a) => a.getAttribute('href'))
+  ).toEqual([
+    'https://platform.openai.com/settings/organization/billing/overview',
+    'https://platform.openai.com/api-keys',
+  ]);
 });

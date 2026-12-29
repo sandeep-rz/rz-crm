@@ -1,11 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { toast } from 'sonner';
 import {
   Loader2,
   Sparkles,
   CheckCircle2,
+  ExternalLink,
   Trash2,
   Eye,
   EyeOff,
@@ -34,7 +41,10 @@ import {
 import { SettingsPanelHead } from './settings-panel-head';
 import { AiKnowledgeCard } from './ai-knowledge';
 import { AiWhatsAppPaymentsCard } from './ai-whatsapp-payments';
-import { AI_PROVIDER_DEFAULT_MODEL } from '@/lib/ai/defaults';
+import {
+  AI_PROVIDER_DEFAULT_MODEL,
+  DEFAULT_MAX_REPLIES,
+} from '@/lib/ai/defaults';
 import type { AiProvider } from '@/lib/ai/types';
 import type { AccountMember } from '@/types';
 import { fetchAccountMembers, memberLabel } from '@/lib/account/members';
@@ -61,6 +71,19 @@ const KEY_PLACEHOLDER: Record<AiProvider, string> = {
   openai_compatible: 'your-api-key',
 };
 
+/** Where a host adds credit and creates a key. */
+const PROVIDER_LINKS = {
+  openai: {
+    credit:
+      'https://platform.openai.com/settings/organization/billing/overview',
+    keys: 'https://platform.openai.com/api-keys',
+  },
+  anthropic: {
+    credit: 'https://platform.claude.com/',
+    keys: 'https://platform.claude.com/keys/api-keys',
+  },
+};
+
 export function AiConfig() {
   const { accountId, accountRole, profileLoading } = useAuth();
   const canEdit = accountRole ? canEditSettings(accountRole) : false;
@@ -74,6 +97,8 @@ export function AiConfig() {
   const [configured, setConfigured] = useState(false);
   const [provider, setProvider] = useState<AiProvider>('openai');
   const [model, setModel] = useState(AI_PROVIDER_DEFAULT_MODEL.openai);
+  // False = the recommended model. Most hosts never need another one.
+  const [otherModel, setOtherModel] = useState(false);
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [keyEdited, setKeyEdited] = useState(false);
@@ -85,7 +110,8 @@ export function AiConfig() {
   const [systemPrompt, setSystemPrompt] = useState('');
   const [isActive, setIsActive] = useState(false);
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
-  const [maxPerConversation, setMaxPerConversation] = useState(3);
+  const [maxPerConversation, setMaxPerConversation] =
+    useState(DEFAULT_MAX_REPLIES);
   // Empty string = leave unassigned (shared queue).
   const [handoffAgentId, setHandoffAgentId] = useState('');
   const [members, setMembers] = useState<AccountMember[]>([]);
@@ -109,11 +135,16 @@ export function AiConfig() {
         setConfigured(true);
         setProvider(data.provider);
         setModel(data.model);
+        setOtherModel(
+          data.model !== AI_PROVIDER_DEFAULT_MODEL[data.provider as AiProvider]
+        );
         setBaseUrl(data.base_url ?? '');
         setSystemPrompt(data.system_prompt ?? '');
         setIsActive(data.is_active);
         setAutoReplyEnabled(data.auto_reply_enabled);
-        setMaxPerConversation(data.auto_reply_max_per_conversation ?? 3);
+        setMaxPerConversation(
+          data.auto_reply_max_per_conversation ?? DEFAULT_MAX_REPLIES
+        );
         setHandoffAgentId(data.handoff_agent_id ?? '');
         setHasStoredKey(Boolean(data.has_key));
         setApiKey(data.has_key ? MASKED_KEY : '');
@@ -139,19 +170,18 @@ export function AiConfig() {
     void fetchAccountMembers().then(setMembers);
   }, [accountId, fetchConfig]);
 
-  // Swap the model default when the provider changes, unless the user
-  // typed a custom model.
+  // A model name only works with its own provider.
   const handleProviderChange = (next: AiProvider) => {
+    if (next === provider) return;
+    const compatible = next === 'openai_compatible';
     setProvider(next);
-    const isDefaultModel =
-      model === AI_PROVIDER_DEFAULT_MODEL.openai ||
-      model === AI_PROVIDER_DEFAULT_MODEL.anthropic ||
-      model === AI_PROVIDER_DEFAULT_MODEL.openai_compatible ||
-      model.trim() === '';
-    if (isDefaultModel)
-      setModel(
-        next === 'openai_compatible' ? '' : AI_PROVIDER_DEFAULT_MODEL[next]
-      );
+    setOtherModel(compatible);
+    setModel(compatible ? '' : AI_PROVIDER_DEFAULT_MODEL[next]);
+  };
+
+  const handleModelChoice = (other: boolean) => {
+    setOtherModel(other);
+    if (!other) setModel(AI_PROVIDER_DEFAULT_MODEL[provider]);
   };
 
   const keyPayload = () => (keyEdited ? apiKey.trim() : undefined);
@@ -187,7 +217,9 @@ export function AiConfig() {
         }),
       });
       const data = await res.json();
-      if (res.ok) toast.success(t('testSuccess'));
+      if (res.ok && data.can_book === false) toast.warning(t('testCannotBook'));
+      else if (res.ok)
+        toast.success(t(data.can_book ? 'testCanBook' : 'testSuccess'));
       else toast.error(data.error ?? t('testRejected'));
     } catch {
       toast.error(t('testNetworkError'));
@@ -219,7 +251,8 @@ export function AiConfig() {
       const data = await res.json();
       if (res.ok) {
         invalidateAiAccountStatus();
-        toast.success(t('saveSuccess'));
+        if (data.can_book === false) toast.warning(t('savedCannotBook'));
+        else toast.success(t('saveSuccess'));
         await fetchConfig();
       } else {
         toast.error(data.error ?? t('saveFailed'));
@@ -264,9 +297,7 @@ export function AiConfig() {
   if (loading || profileLoading) {
     return (
       <div className="text-muted-foreground flex items-center justify-center py-16">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('loadFailed')}{' '}
-        {/* Re-using label or a global one, wait, loading is better. Let's use useTranslations from overview or just hardcode Loading... actually I should add loading to aiConfig */}
-        {/* Wait, I didn't add loading to aiConfig. I'll just use loading. */}
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('loading')}
       </div>
     );
   }
@@ -302,7 +333,11 @@ export function AiConfig() {
                   disabled={disabled}
                 >
                   <SelectTrigger>
-                    <SelectValue />
+                    <SelectValue>
+                      {provider === 'openai_compatible'
+                        ? t('providerOpenAiCompatible')
+                        : PROVIDER_LABEL[provider]}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="openai">
@@ -318,16 +353,49 @@ export function AiConfig() {
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="ai-model">{t('model')}</Label>
-                <Input
-                  id="ai-model"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={AI_PROVIDER_DEFAULT_MODEL[provider]}
-                  disabled={disabled}
-                />
-              </div>
+              {provider !== 'openai_compatible' && (
+                <div className="space-y-2">
+                  <Label>{t('model')}</Label>
+                  <Select
+                    value={otherModel ? 'other' : 'recommended'}
+                    onValueChange={(v) => handleModelChoice(v === 'other')}
+                    disabled={disabled}
+                  >
+                    <SelectTrigger>
+                      <SelectValue>
+                        {otherModel ? t('modelOther') : t('modelRecommended')}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="recommended">
+                        {t('modelRecommended')}
+                      </SelectItem>
+                      <SelectItem value="other">{t('modelOther')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {!otherModel && (
+                    <p className="text-muted-foreground text-xs">
+                      {t('modelRecommendedHint')}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {otherModel && (
+                <div className="space-y-2">
+                  <Label htmlFor="ai-model">{t('modelName')}</Label>
+                  <Input
+                    id="ai-model"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder={AI_PROVIDER_DEFAULT_MODEL[provider]}
+                    disabled={disabled}
+                  />
+                  <p className="text-xs text-amber-600 dark:text-amber-400">
+                    {t('modelOtherHint')}
+                  </p>
+                </div>
+              )}
 
               {provider === 'openai_compatible' && (
                 <div className="space-y-2">
@@ -346,6 +414,30 @@ export function AiConfig() {
                 </div>
               )}
             </div>
+
+            {provider !== 'openai_compatible' && (
+              <div className="border-border bg-muted/40 rounded-md border p-3 text-sm">
+                <p className="text-foreground font-medium">{t('stepsTitle')}</p>
+                <ol className="text-muted-foreground mt-2 list-decimal space-y-1.5 pl-5">
+                  <li>
+                    {t('stepCredit')}{' '}
+                    <StepLink href={PROVIDER_LINKS[provider].credit}>
+                      {t('stepCreditLink')}
+                    </StepLink>
+                  </li>
+                  <li>
+                    {t('stepKey')}{' '}
+                    <StepLink href={PROVIDER_LINKS[provider].keys}>
+                      {t('stepKeyLink')}
+                    </StepLink>
+                  </li>
+                  <li>{t('stepPaste')}</li>
+                </ol>
+                <p className="text-muted-foreground mt-2 text-xs">
+                  {t('stepsBilling')}
+                </p>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="ai-key">{t('apiKey')}</Label>
@@ -397,37 +489,42 @@ export function AiConfig() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="ai-embeddings-key">
-                {t('embeddingsKey')}{' '}
-                <span className="text-muted-foreground font-normal">
-                  {t('optionalSemanticSearch')}
-                </span>
-              </Label>
-              <Input
-                id="ai-embeddings-key"
-                type="password"
-                value={embeddingsKey}
-                onChange={(e) => {
-                  setEmbeddingsKey(e.target.value);
-                  setEmbeddingsKeyEdited(true);
-                }}
-                onFocus={() => {
-                  if (!embeddingsKeyEdited && hasStoredEmbeddingsKey) {
-                    setEmbeddingsKey('');
+            <details>
+              <summary className="text-muted-foreground cursor-pointer text-sm">
+                {t('advanced')}
+              </summary>
+              <div className="mt-3 space-y-2">
+                <Label htmlFor="ai-embeddings-key">
+                  {t('embeddingsKey')}{' '}
+                  <span className="text-muted-foreground font-normal">
+                    {t('optionalSemanticSearch')}
+                  </span>
+                </Label>
+                <Input
+                  id="ai-embeddings-key"
+                  type="password"
+                  value={embeddingsKey}
+                  onChange={(e) => {
+                    setEmbeddingsKey(e.target.value);
                     setEmbeddingsKeyEdited(true);
-                  }
-                }}
-                placeholder="sk-... (OpenAI)"
-                disabled={disabled}
-                autoComplete="off"
-              />
-              <p className="text-muted-foreground text-xs">
-                {t('embeddingsHint', {
-                  sameKeyText: provider === 'openai' ? t('sameKeyText') : '',
-                })}
-              </p>
-            </div>
+                  }}
+                  onFocus={() => {
+                    if (!embeddingsKeyEdited && hasStoredEmbeddingsKey) {
+                      setEmbeddingsKey('');
+                      setEmbeddingsKeyEdited(true);
+                    }
+                  }}
+                  placeholder="sk-... (OpenAI)"
+                  disabled={disabled}
+                  autoComplete="off"
+                />
+                <p className="text-muted-foreground text-xs">
+                  {t('embeddingsHint', {
+                    sameKeyText: provider === 'openai' ? t('sameKeyText') : '',
+                  })}
+                </p>
+              </div>
+            </details>
           </CardContent>
         </Card>
 
@@ -572,5 +669,19 @@ export function AiConfig() {
         </div>
       </div>
     </div>
+  );
+}
+
+function StepLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary inline-flex items-center gap-1 underline underline-offset-2"
+    >
+      {children}
+      <ExternalLink className="h-3 w-3" aria-hidden />
+    </a>
   );
 }

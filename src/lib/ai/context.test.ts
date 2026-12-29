@@ -3,13 +3,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildConversationContext, loadCurrentChat } from './context';
 
 /** Minimal fake matching the query chain in buildConversationContext:
- *  from().select().eq().in().order().limit() → { data, error }. */
+ *  from().select().eq().or().order().limit() → { data, error }. */
 function fakeDb(rows: unknown[]): SupabaseClient {
   const chain = {
     from: () => chain,
     select: () => chain,
     eq: () => chain,
-    in: () => chain,
+    or: () => chain,
     order: () => chain,
     limit: () => Promise.resolve({ data: [...rows], error: null }),
   };
@@ -50,6 +50,33 @@ describe('buildConversationContext', () => {
       'conv-1'
     );
     expect(out).toEqual([{ role: 'user', content: 'real' }]);
+  });
+});
+
+describe('guest attachments', () => {
+  const sent = (content_type: string, rest = {}) => ({
+    sender_type: 'customer',
+    content_type,
+    content_text: null,
+    media_type: null,
+    ...rest,
+  });
+  it('names what the AI cannot open, keeps captions and skips stickers', async () => {
+    const out = await buildConversationContext(
+      fakeDb([
+        sent('image', { media_type: 'image/webp' }),
+        sent('image', {
+          media_type: 'image/jpeg',
+          content_text: 'Is this the pool?',
+        }),
+        sent('audio'),
+      ]),
+      'conv-1'
+    );
+    expect(out.map((m) => m.content)).toEqual([
+      '[Voice note]',
+      '[Photo] Is this the pool?',
+    ]);
   });
 });
 

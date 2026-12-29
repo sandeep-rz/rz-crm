@@ -2514,7 +2514,7 @@
       "autoReply": "Auto-reply to inbound messages",
       "autoReplyDesc": "The bot answers new inbound messages automatically (only when no flow handles them and no agent is assigned). Hands off to a human when it can’t help.",
       "maxAutoReplies": "Max auto-replies per conversation",
-      "maxAutoRepliesDesc": "After this many bot replies in one thread, the bot goes quiet.",
+      "maxAutoRepliesDesc": "After this many bot replies in one chat, the bot stops and alerts you. A booking usually needs 8 to 12, so 20 is best. Button taps do not count.",
       "handoffTo": "Hand off to",
       "handoffToDesc": "When the bot can’t help — or hits the reply cap — it pauses and routes the chat here, with a short note on what happened.",
       "handoffQueue": "Unassigned queue (any agent can pick it up)",
@@ -2536,7 +2536,24 @@
       "whatsappPaymentsInactive": "{name} (not active in WhatsApp)",
       "whatsappPaymentsUnreachable": "Payment configurations could not be loaded from WhatsApp. Try again later.",
       "whatsappPaymentsSaved": "Payment setting saved",
-      "whatsappPaymentsSaveFailed": "Payment setting could not be saved"
+      "whatsappPaymentsSaveFailed": "Payment setting could not be saved",
+      "loading": "Loading…",
+      "modelRecommended": "Recommended",
+      "modelRecommendedHint": "Low cost, and our choice for bookings.",
+      "modelOther": "Another model (advanced)",
+      "modelName": "Model name",
+      "modelOtherHint": "Other models can cost many times more. Check the provider's prices first.",
+      "stepsTitle": "How to get your key",
+      "stepCredit": "Create an account with the provider and add a little credit.",
+      "stepCreditLink": "Open the provider's website",
+      "stepKey": "Create an API key and copy it. If it asks when the key should expire, choose the longest time.",
+      "stepKeyLink": "Open the API keys page",
+      "stepPaste": "Paste the key below, press Test key, turn on the switches you need, then Save.",
+      "stepsBilling": "The provider bills you directly for what the AI uses.",
+      "advanced": "Advanced settings",
+      "testCanBook": "Key works, and the AI can take bookings.",
+      "testCannotBook": "Key works, but this model could not look up rooms. Choose the recommended model for bookings.",
+      "savedCannotBook": "Saved, but this model could not look up rooms. Choose the recommended model for bookings."
     },
     "aiKnowledge": {
       "loadFailed": "Failed to load knowledge base",
@@ -2943,7 +2960,9 @@
       "apiError": "{provider} API error ({status})",
       "embeddingsMalformed": "Embeddings response was malformed.",
       "embeddingsMissingIndices": "Embeddings response was missing result indices.",
-      "embeddingsMissingVector": "Embeddings response missing a vector."
+      "embeddingsMissingVector": "Embeddings response missing a vector.",
+      "noCredit": "Your {provider} account has no credit left",
+      "modelNotFound": "This {provider} model does not exist or your key cannot use it"
     },
     "tags": {
       "verifyFailed": "Could not verify contact tag ownership",

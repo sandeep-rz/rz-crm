@@ -56,6 +56,13 @@ export function toNetworkError(err: unknown): AiError {
   });
 }
 
+const NO_CREDIT = [
+  'insufficient_quota',
+  'credit_balance_exhausted',
+  'billing_error',
+  'enforced_spend_limit_reached',
+];
+
 /** Build a typed AiError from a non-2xx provider response, pulling the
  *  provider's own error message out of the JSON body when present. */
 export async function providerHttpError(
@@ -63,31 +70,53 @@ export async function providerHttpError(
   res: Response
 ): Promise<AiError> {
   let detail = '';
+  // OpenAI and Anthropic name the cause in different fields.
+  let causes: unknown[] = [];
   try {
     const body = (await res.json()) as {
-      error?: { message?: string } | string;
+      error?:
+        | {
+            message?: string;
+            type?: string;
+            code?: string | number | null;
+            details?: { error_code?: string } | null;
+          }
+        | string;
     };
-    detail =
-      typeof body?.error === 'string'
-        ? body.error
-        : (body?.error?.message ?? '');
+    if (typeof body?.error === 'string') detail = body.error;
+    else if (body?.error) {
+      const { message, type, code, details } = body.error;
+      detail = message ?? '';
+      causes = [type, code, details?.error_code];
+    }
   } catch {
     // Non-JSON error body — fall back to the status line.
   }
 
   const { status } = res;
   const code =
-    status === 401 || status === 403
-      ? 'invalid_key'
-      : status === 429
-        ? 'rate_limited'
-        : 'provider_error';
+    status === 402 ||
+    NO_CREDIT.some((cause) => causes.includes(cause)) ||
+    /credit balance is too low/i.test(detail)
+      ? 'no_credit'
+      : causes.includes('model_not_found') ||
+          (status === 404 && causes.includes('not_found_error'))
+        ? 'model_not_found'
+        : status === 401 || status === 403
+          ? 'invalid_key'
+          : status === 429
+            ? 'rate_limited'
+            : 'provider_error';
   const base =
     code === 'invalid_key'
       ? t('ai.invalidKey', { provider })
-      : code === 'rate_limited'
-        ? t('ai.rateLimited', { provider })
-        : t('ai.apiError', { provider, status: String(status) });
+      : code === 'no_credit'
+        ? t('ai.noCredit', { provider })
+        : code === 'model_not_found'
+          ? t('ai.modelNotFound', { provider })
+          : code === 'rate_limited'
+            ? t('ai.rateLimited', { provider })
+            : t('ai.apiError', { provider, status: String(status) });
 
   return new AiError(detail ? `${base}: ${detail}` : base, {
     code,

@@ -1057,15 +1057,19 @@ async function processMessage(
     );
   }
 
-  // AI auto-reply. Runs only for plain-text inbound the deterministic
+  // AI auto-reply. Runs only for inbound messages the deterministic
   // flow runner did NOT consume (flows win over the LLM), and only when
   // the account has enabled it. It is only queued here: the reply queue
   // waits for the guest to finish writing, answers once and retries.
   // Of the button taps, only the booking agent's own buttons are answered there.
+  // Voice notes, photos and files count, so that no guest is left without an answer.
+  const attachmentOnly =
+    !inboundText.trim() &&
+    ['audio', 'image', 'video', 'document'].includes(message.type);
   if (
     !flowConsumed &&
     (!interactiveReplyId || readTap(interactiveReplyId)) &&
-    inboundText.trim()
+    (inboundText.trim() || attachmentOnly)
   ) {
     await queueAiReply(
       supabaseAdmin(),
@@ -1075,6 +1079,7 @@ async function processMessage(
         contactId: contactRecord.id,
         configOwnerUserId,
         inboundMessageId: message.id,
+        ...(attachmentOnly ? { attachmentOnly } : {}),
         ...(interactiveReplyId ? { interactiveReplyId } : {}),
       },
       receipt

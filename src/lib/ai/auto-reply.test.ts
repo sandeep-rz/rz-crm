@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   loadAccountMetaCredentials: vi.fn(),
   sendTypingIndicator: vi.fn(),
   begin: vi.fn(),
+  alertHost: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     isNewChat: false,
@@ -26,6 +27,7 @@ const h = vi.hoisted(() => ({
       phone: '+919999999999',
     } as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
+    pausedRows: [{ id: 'conv-1' }] as { id: string }[],
     updatePayload: null as Record<string, unknown> | null,
     updates: [] as { payload: Record<string, unknown>; isNull: string[] }[],
   },
@@ -50,6 +52,7 @@ vi.mock('./booking-agent/payments', () => ({
 vi.mock('./booking-agent/website-bookings', () => ({
   rememberBookingLink: h.rememberBookingLink,
 }));
+vi.mock('./booking-agent/host-alert', () => ({ alertHost: h.alertHost }));
 vi.mock('./booking-agent/taps', () => ({ answerTap: h.answerTap }));
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendBookingMessage: h.engineSendBookingMessage,
@@ -100,6 +103,7 @@ vi.mock('./admin-client', () => ({
           h.state.updates.push(record);
           const result = Promise.resolve({ error: null });
           const filter = Object.assign(result, {
+            select: async () => ({ data: h.state.pausedRows, error: null }),
             is: (column: string) => {
               record.isNull.push(column);
               return result;
@@ -115,7 +119,8 @@ vi.mock('./admin-client', () => ({
 }));
 
 import { MetaApiError } from '@/lib/whatsapp/meta-api';
-import { answerGuest } from './auto-reply';
+import { answerGuest, wantsAiReply } from './auto-reply';
+import { supabaseAdmin } from './admin-client';
 
 const ARGS = {
   accountId: 'acct-1',
@@ -160,6 +165,8 @@ beforeEach(() => {
   h.begin.mockReset().mockResolvedValue('send');
   h.state.updatePayload = null;
   h.state.updates = [];
+  h.state.pausedRows = [{ id: 'conv-1' }];
+  h.alertHost.mockReset();
   h.loadAiConfig.mockResolvedValue(aiConfig());
   h.buildConversationContext.mockResolvedValue([
     { role: 'user', content: 'hi' },
@@ -383,6 +390,22 @@ describe('dispatchInboundToAiReply — handoff', () => {
     });
   });
 
+  it('alerts the host once, unless someone already has the chat', async () => {
+    h.generateReply.mockResolvedValue({ text: '', handoff: true });
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.alertHost).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        kind: 'guest_waiting',
+        conversationId: 'conv-1',
+        body: expect.stringContaining('“hi”'),
+      })
+    );
+    h.state.pausedRows = [];
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.alertHost).toHaveBeenCalledOnce();
+  });
+
   it('assigns the handoff agent only while the thread is still unassigned', async () => {
     h.loadAiConfig.mockResolvedValue(aiConfig({ handoffAgentId: 'agent-7' }));
     h.generateReply.mockResolvedValue({ text: '', handoff: true });
@@ -422,6 +445,40 @@ describe('dispatchInboundToAiReply — live booking agent allowlist', () => {
         text: 'Garden Room is available.',
       })
     );
+  });
+
+  it('passes a question to the host only after the guest has the reply', async () => {
+    process.env.AI_BOOKING_AGENT_LIVE_PHONES = '919999999999';
+    h.loadBookingPms.mockResolvedValue({ rooms: [] });
+    h.runBookingAgent.mockResolvedValue({
+      text: 'I have asked the host.',
+      handoff: false,
+      hostQuestion: 'Is there parking?',
+    });
+    h.begin.mockResolvedValueOnce('newer');
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.alertHost).not.toHaveBeenCalled();
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.engineSendText).toHaveBeenCalledOnce();
+    expect(h.alertHost).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        body: 'The AI needs your answer: Is there parking?',
+      })
+    );
+    expect(h.state.updates).toEqual([]);
+  });
+
+  it('answers a voice note only where the booking agent is live', async () => {
+    const wants = () =>
+      wantsAiReply(supabaseAdmin(), {
+        accountId: 'acct-1',
+        contactId: 'contact-1',
+        attachmentOnly: true,
+      });
+    expect(await wants()).toBeNull();
+    process.env.AI_BOOKING_AGENT_LIVE_PHONES = '919999999999';
+    expect(await wants()).toEqual({ hostFirst: true });
   });
 
   it('keeps other guests on the generic assistant', async () => {

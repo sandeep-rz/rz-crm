@@ -11,6 +11,7 @@ import { latestUserMessage } from './query';
 import { isBookingAgentLiveTarget } from './booking-agent/live-gate';
 import { needsNoReply } from './booking-agent/acknowledgement';
 import { readTap, type BookingTap } from './booking-agent/cards';
+import { alertHost } from './booking-agent/host-alert';
 import { closeUnpaid, createPaymentDesk } from './booking-agent/payments';
 import { loadBookingPms, type BookingPms } from './booking-agent/pms';
 import { rememberBookingLink } from './booking-agent/website-bookings';
@@ -49,7 +50,10 @@ type BeginSend = (
 /** Cheap check before a reply is queued, so chats without AI cost nothing more. */
 export async function wantsAiReply(
   db: SupabaseClient,
-  args: Pick<DispatchArgs, 'accountId' | 'contactId' | 'interactiveReplyId'>
+  args: Pick<DispatchArgs, 'accountId' | 'contactId' | 'interactiveReplyId'> & {
+    /** A voice note, photo or file without any words. */
+    attachmentOnly?: boolean;
+  }
 ): Promise<{ hostFirst: boolean } | null> {
   const { data: contact, error } = await db
     .from('contacts')
@@ -69,6 +73,7 @@ export async function wantsAiReply(
   )
     return null;
   if (liveBooking) return { hostFirst: true };
+  if (args.attachmentOnly) return null;
   const { data: config, error: configError } = await db
     .from('ai_configs')
     .select('auto_reply_enabled')
@@ -219,7 +224,7 @@ export async function answerGuest(
         openDesk,
       });
   if (!generated) return 'done';
-  const { text, message, fallback, handoff, usage } = generated;
+  const { text, message, fallback, handoff, usage, hostQuestion } = generated;
   // A payment request the guest never receives must not block the next one.
   const discard = async () => {
     if (message?.kind === 'payment')
@@ -246,14 +251,14 @@ export async function answerGuest(
     // this thread and hand it to a human. We (a) pause the bot here
     // (sticky until re-enabled), (b) route the conversation to the
     // configured handoff agent — null leaves it in the shared queue —
-    // and (c) leave a short internal note so whoever picks it up has
-    // context. Assigning fires the `on_conversation_assigned` trigger,
+    // (c) leave a short internal note so whoever picks it up has
+    // context, and (d) alert the owners and admins. Assigning fires the `on_conversation_assigned` trigger,
     // which notifies the agent.
     const summary = buildHandoffSummary({
       messages,
       replyCount: conv.ai_reply_count ?? 0,
     });
-    const { error: pauseErr } = await db
+    const { data: paused, error: pauseErr } = await db
       .from('conversations')
       .update({
         ai_autoreply_disabled: true,
@@ -262,7 +267,8 @@ export async function answerGuest(
       })
       .eq('id', conversationId)
       // The host may have answered while the model was thinking.
-      .eq('ai_autoreply_disabled', false);
+      .eq('ai_autoreply_disabled', false)
+      .select('id');
     if (pauseErr) throw pauseErr;
     // Only set the assignee when a target is configured AND the thread
     // isn't already owned — never stomp an existing human assignment.
@@ -273,6 +279,14 @@ export async function answerGuest(
         .eq('id', conversationId)
         .is('assigned_agent_id', null);
     }
+    if (paused?.length)
+      await alertHost(db, {
+        kind: 'guest_waiting',
+        accountId,
+        conversationId,
+        contactId,
+        body: summary,
+      });
     return 'done';
   }
 
@@ -295,9 +309,21 @@ export async function answerGuest(
     contactId,
     text,
   };
+  // Only after the guest has the reply, so a repeated attempt cannot alert twice.
+  const tellHost = async () => {
+    if (hostQuestion)
+      await alertHost(db, {
+        kind: 'guest_waiting',
+        accountId,
+        conversationId,
+        contactId,
+        body: `The AI needs your answer: ${hostQuestion}`,
+      });
+  };
   if (message) {
     try {
       await engineSendBookingMessage({ ...target, payload: message });
+      await tellHost();
       return 'done';
     } catch (err) {
       // Only when WhatsApp refused it. Any other error may mean it was delivered.
@@ -311,6 +337,7 @@ export async function answerGuest(
     }
   }
   await engineSendText({ ...target, aiGenerated: true });
+  await tellHost();
   if (liveBooking)
     try {
       await rememberBookingLink(db, target, target.text);

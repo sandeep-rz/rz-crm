@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { answerGuest, wantsAiReply } from './auto-reply';
 import { alertHost } from './booking-agent/host-alert';
+import { AiError } from './types';
 import { MetaApiError } from '@/lib/whatsapp/meta-api';
 
 /**
@@ -33,6 +34,7 @@ export async function queueAiReply(
     configOwnerUserId: string;
     inboundMessageId: string;
     interactiveReplyId?: string;
+    attachmentOnly?: boolean;
   },
   delivery?: { id: number; lease: string }
 ): Promise<void> {
@@ -128,6 +130,9 @@ async function runJob(db: SupabaseClient, job: ReplyJob, lease: string) {
       // Only a clear refusal is repeated: otherwise the guest could get two payment requests.
       if (sending && !(err instanceof MetaApiError))
         await giveUp(db, job, lease, MAYBE_LOST);
+      // Trying again cannot help until the host changes something.
+      else if (err instanceof AiError && SETUP_PROBLEMS[err.code])
+        await giveUp(db, job, lease, SETUP_PROBLEMS[err.code]);
       else if (job.attempts >= MAX_ATTEMPTS)
         await giveUp(db, job, lease, FAILED);
       else await finish(db, job, lease, 'retry', String(err));
@@ -157,6 +162,14 @@ async function finish(
 
 const FAILED =
   'The AI could not answer this guest after several tries. Please reply yourself.';
+const SETUP_PROBLEMS: Record<string, string> = {
+  invalid_key:
+    'Your AI key no longer works, so the AI cannot answer guests. Please reply yourself and add a new key in Agent setup.',
+  no_credit:
+    'Your AI account has no credit left, so the AI cannot answer guests. Please reply yourself and add credit with your AI provider.',
+  model_not_found:
+    'The AI model you chose is not available, so the AI cannot answer guests. Please reply yourself and choose the recommended model in Agent setup.',
+};
 const MAYBE_LOST =
   'The last AI reply may not have reached this guest. Please check the chat and reply if it is missing.';
 const CAP_REACHED =

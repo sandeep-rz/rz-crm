@@ -55,6 +55,7 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
 }));
 
 vi.mock('@/lib/ai/validate', () => ({
+  canTakeBookings: async () => true,
   validateAiCredentials: async (cfg: {
     provider: string;
     apiKey: string;

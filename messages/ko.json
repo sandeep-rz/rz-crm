@@ -2514,7 +2514,7 @@
       "autoReply": "수신 메시지 자동 응답",
       "autoReplyDesc": "봇이 새 수신 메시지에 자동으로 응답합니다(플로우가 처리하지 않고 담당 상담원이 없는 경우에만). 도움을 줄 수 없으면 사람에게 인계합니다.",
       "maxAutoReplies": "대화당 최대 자동 응답 횟수",
-      "maxAutoRepliesDesc": "한 대화에서 이 횟수만큼 봇이 응답하면 더 이상 응답하지 않습니다.",
+      "maxAutoRepliesDesc": "한 대화에서 이 횟수만큼 응답하면 봇이 멈추고 알림을 보냅니다. 예약에는 보통 8~12회가 필요하므로 20을 권장합니다. 버튼 탭은 포함되지 않습니다.",
       "handoffTo": "인계 대상",
       "handoffToDesc": "봇이 도움을 줄 수 없거나 응답 한도에 도달하면 일시 중지하고 무슨 일이 있었는지 짧은 메모와 함께 이 대상에게 대화를 넘깁니다.",
       "handoffQueue": "미배정 대기열 (모든 상담원이 처리 가능)",
@@ -2536,7 +2536,24 @@
       "whatsappPaymentsInactive": "{name} (WhatsApp에서 비활성)",
       "whatsappPaymentsUnreachable": "WhatsApp에서 결제 구성을 불러오지 못했습니다. 나중에 다시 시도하세요.",
       "whatsappPaymentsSaved": "결제 설정이 저장되었습니다",
-      "whatsappPaymentsSaveFailed": "결제 설정을 저장하지 못했습니다"
+      "whatsappPaymentsSaveFailed": "결제 설정을 저장하지 못했습니다",
+      "loading": "불러오는 중…",
+      "modelRecommended": "권장",
+      "modelRecommendedHint": "비용이 낮고 예약에 권장하는 모델입니다.",
+      "modelOther": "다른 모델 (고급)",
+      "modelName": "모델 이름",
+      "modelOtherHint": "다른 모델은 비용이 훨씬 많이 들 수 있습니다. 먼저 공급자의 요금을 확인하세요.",
+      "stepsTitle": "키를 받는 방법",
+      "stepCredit": "공급자 계정을 만들고 크레딧을 조금 충전하세요.",
+      "stepCreditLink": "공급자 웹사이트 열기",
+      "stepKey": "API 키를 만들어 복사하세요. 만료 기간을 물으면 가장 긴 기간을 선택하세요.",
+      "stepKeyLink": "API 키 페이지 열기",
+      "stepPaste": "아래에 키를 붙여넣고 키 테스트를 누른 뒤 필요한 스위치를 켜고 저장하세요.",
+      "stepsBilling": "AI 사용 요금은 공급자가 회원님에게 직접 청구합니다.",
+      "advanced": "고급 설정",
+      "testCanBook": "키가 정상 작동하며 AI가 예약을 받을 수 있습니다.",
+      "testCannotBook": "키는 작동하지만 이 모델은 객실을 조회하지 못했습니다. 예약에는 권장 모델을 선택하세요.",
+      "savedCannotBook": "저장했지만 이 모델은 객실을 조회하지 못했습니다. 예약에는 권장 모델을 선택하세요."
     },
     "aiKnowledge": {
       "loadFailed": "지식베이스를 불러오지 못했습니다",
@@ -2943,7 +2960,9 @@
       "apiError": "{provider} API 오류 ({status})",
       "embeddingsMalformed": "임베딩 응답 형식이 올바르지 않습니다.",
       "embeddingsMissingIndices": "임베딩 응답에 결과 인덱스가 없습니다.",
-      "embeddingsMissingVector": "임베딩 응답에 벡터가 누락되었습니다."
+      "embeddingsMissingVector": "임베딩 응답에 벡터가 누락되었습니다.",
+      "noCredit": "{provider} 계정에 남은 크레딧이 없습니다",
+      "modelNotFound": "이 {provider} 모델이 없거나 키로 사용할 수 없습니다"
     },
     "tags": {
       "verifyFailed": "연락처 태그 소유권을 확인할 수 없습니다",

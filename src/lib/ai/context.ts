@@ -5,10 +5,20 @@ import { PAYMENT_BUBBLE_TEXT } from './booking-agent/payment-bubble';
 
 interface DbMessage {
   sender_type: 'customer' | 'agent' | 'bot';
+  content_type: string;
   content_text: string | null;
+  media_type: string | null;
   created_at: string;
   ai_generated: boolean | null;
 }
+
+/** The AI cannot open these, but it must know that the guest sent one. */
+const GUEST_MEDIA: Record<string, string> = {
+  audio: '[Voice note]',
+  image: '[Photo]',
+  video: '[Video]',
+  document: '[File]',
+};
 
 /** After this much silence, a guest is starting a new chat. */
 const NEW_CHAT_AFTER_MS = 24 * 60 * 60_000;
@@ -17,8 +27,9 @@ const NEW_CHAT_AFTER_MS = 24 * 60 * 60_000;
  * Fetch the last N text messages of a conversation and map them to the
  * provider-neutral chat shape. Customer messages become `user`; agent
  * and bot messages become `assistant`. Button messages and taps count, so
- * the AI knows what was offered and chosen. Media and templates are
- * excluded — they carry no text to model.
+ * the AI knows what was offered and chosen. A guest's voice note, photo or
+ * file is named and keeps its caption. Our own media and templates are
+ * excluded.
  *
  * Ordered oldest-first (chronological) so the transcript reads
  * naturally and the most recent customer message lands last.
@@ -66,9 +77,13 @@ async function loadMessages(
 ): Promise<DbMessage[]> {
   const { data, error } = await db
     .from('messages')
-    .select('sender_type, content_text, created_at, ai_generated')
+    .select(
+      'sender_type, content_type, content_text, media_type, created_at, ai_generated'
+    )
     .eq('conversation_id', conversationId)
-    .in('content_type', ['text', 'interactive'])
+    .or(
+      `content_type.in.(text,interactive),and(sender_type.eq.customer,content_type.in.(location,${Object.keys(GUEST_MEDIA).join(',')}))`
+    )
     .order('created_at', { ascending: false })
     .limit(limit);
 
@@ -78,10 +93,17 @@ async function loadMessages(
 
 const toChat = (rows: DbMessage[]): ChatMessage[] =>
   rows
-    .filter(
-      (m) => m.content_text?.trim() && m.content_text !== PAYMENT_BUBBLE_TEXT
-    )
+    .filter((m) => m.content_text !== PAYMENT_BUBBLE_TEXT)
     .map((m) => ({
       role: m.sender_type === 'customer' ? 'user' : 'assistant',
-      content: m.content_text!.trim(),
-    }));
+      content: messageText(m),
+    }))
+    .filter((m): m is ChatMessage => m.content !== '');
+
+function messageText(row: DbMessage): string {
+  const text = row.content_text?.trim() ?? '';
+  // Stickers are saved as WebP images and need no answer.
+  if (row.content_type === 'image' && row.media_type === 'image/webp')
+    return text;
+  return [GUEST_MEDIA[row.content_type], text].filter(Boolean).join(' ');
+}

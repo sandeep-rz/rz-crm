@@ -2514,7 +2514,7 @@
       "autoReply": "Responder automáticamente a mensajes entrantes",
       "autoReplyDesc": "El bot responde automáticamente a los nuevos mensajes entrantes (solo cuando ningún flujo los atiende y no hay agente asignado). Deriva a una persona cuando no puede ayudar.",
       "maxAutoReplies": "Máximo de respuestas automáticas por conversación",
-      "maxAutoRepliesDesc": "Después de esta cantidad de respuestas del bot en un mismo hilo, el bot guarda silencio.",
+      "maxAutoRepliesDesc": "Después de esta cantidad de respuestas en un mismo chat, el bot se detiene y te avisa. Una reserva suele necesitar de 8 a 12, así que 20 es lo mejor. Los toques en botones no cuentan.",
       "handoffTo": "Derivar a",
       "handoffToDesc": "Cuando el bot no puede ayudar, o alcanza el límite de respuestas, se pausa y dirige el chat aquí, con una breve nota de lo que pasó.",
       "handoffQueue": "Cola sin asignar (cualquier agente puede tomarlo)",
@@ -2536,7 +2536,24 @@
       "whatsappPaymentsInactive": "{name} (no activa en WhatsApp)",
       "whatsappPaymentsUnreachable": "No se pudieron cargar las configuraciones de pago de WhatsApp. Inténtalo más tarde.",
       "whatsappPaymentsSaved": "Configuración de pago guardada",
-      "whatsappPaymentsSaveFailed": "No se pudo guardar la configuración de pago"
+      "whatsappPaymentsSaveFailed": "No se pudo guardar la configuración de pago",
+      "loading": "Cargando…",
+      "modelRecommended": "Recomendado",
+      "modelRecommendedHint": "Económico y nuestra elección para reservas.",
+      "modelOther": "Otro modelo (avanzado)",
+      "modelName": "Nombre del modelo",
+      "modelOtherHint": "Otros modelos pueden costar mucho más. Consulta antes los precios del proveedor.",
+      "stepsTitle": "Cómo obtener tu clave",
+      "stepCredit": "Crea una cuenta con el proveedor y añade un poco de saldo.",
+      "stepCreditLink": "Abrir el sitio del proveedor",
+      "stepKey": "Crea una clave de API y cópiala. Si pregunta cuándo debe caducar, elige el plazo más largo.",
+      "stepKeyLink": "Abrir la página de claves de API",
+      "stepPaste": "Pega la clave abajo, pulsa Probar clave, activa los interruptores que necesites y guarda.",
+      "stepsBilling": "El proveedor te cobra directamente lo que use la IA.",
+      "advanced": "Configuración avanzada",
+      "testCanBook": "La clave funciona y la IA puede gestionar reservas.",
+      "testCannotBook": "La clave funciona, pero este modelo no pudo buscar habitaciones. Elige el modelo recomendado para las reservas.",
+      "savedCannotBook": "Guardado, pero este modelo no pudo buscar habitaciones. Elige el modelo recomendado para las reservas."
     },
     "aiKnowledge": {
       "loadFailed": "Error al cargar la base de conocimiento",
@@ -2943,7 +2960,9 @@
       "apiError": "Error de la API de {provider} ({status})",
       "embeddingsMalformed": "La respuesta de embeddings tenía un formato incorrecto.",
       "embeddingsMissingIndices": "A la respuesta de embeddings le faltaban los índices de resultados.",
-      "embeddingsMissingVector": "A la respuesta de embeddings le falta un vector."
+      "embeddingsMissingVector": "A la respuesta de embeddings le falta un vector.",
+      "noCredit": "Tu cuenta de {provider} no tiene saldo",
+      "modelNotFound": "Este modelo de {provider} no existe o tu clave no puede usarlo"
     },
     "tags": {
       "verifyFailed": "No se pudo verificar la propiedad del contacto y la etiqueta",

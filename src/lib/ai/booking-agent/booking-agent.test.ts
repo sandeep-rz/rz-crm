@@ -315,6 +315,35 @@ describe('booking agent', () => {
     expect(pms.quote).not.toHaveBeenCalled();
   });
 
+  it('collects questions for the host and still answers the guest', async () => {
+    const { result, generate } = run(fakePms(), [
+      calls('ask_host', { question: ' Is there parking? ' }),
+      says('I have asked the host about parking.'),
+    ]);
+    expect(await result).toMatchObject({
+      text: 'I have asked the host about parking.',
+      handoff: false,
+      hostQuestion: 'Is there parking?',
+    });
+    expect(generate.mock.calls[1][0].rounds[0].results[0]).toContain(
+      'asked the host'
+    );
+    // A question asked next to a quote is not lost.
+    const both = run(fakePms(), [
+      {
+        ...calls('show_quote', details),
+        calls: [
+          { id: 'a', name: 'ask_host', args: { question: 'Early check-in?' } },
+          { id: 'b', name: 'show_quote', args: details },
+        ],
+      },
+    ]);
+    expect(await both.result).toMatchObject({
+      hostQuestion: 'Early check-in?',
+      handoff: false,
+    });
+  });
+
   it('hands over when the model asks to', async () => {
     expect(await run(fakePms(), [says('[[HANDOFF]]')]).result).toMatchObject({
       text: '',

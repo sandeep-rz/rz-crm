@@ -2529,7 +2529,14 @@
       "providerOpenAiCompatible": "API compatível com OpenAI",
       "baseUrl": "URL base",
       "baseUrlHint": "URL base da API compatível com OpenAI, por exemplo https://api.groq.com/openai/v1. O caminho /chat/completions é adicionado automaticamente, a menos que você informe esse caminho.",
-      "missingBaseUrl": "Informe a URL base da API compatível com OpenAI."
+      "missingBaseUrl": "Informe a URL base da API compatível com OpenAI.",
+      "whatsappPayments": "Pagamentos dentro do WhatsApp",
+      "whatsappPaymentsDesc": "Os hóspedes podem pagar uma reserva sem sair da conversa. Escolha a configuração de pagamento do WhatsApp vinculada à mesma conta Razorpay da propriedade. Nos outros casos, o hóspede paga no seu site.",
+      "whatsappPaymentsWebsite": "Pagar no site",
+      "whatsappPaymentsInactive": "{name} (inativa no WhatsApp)",
+      "whatsappPaymentsUnreachable": "Não foi possível carregar as configurações de pagamento do WhatsApp. Tente mais tarde.",
+      "whatsappPaymentsSaved": "Configuração de pagamento salva",
+      "whatsappPaymentsSaveFailed": "Não foi possível salvar a configuração de pagamento"
     },
     "aiKnowledge": {
       "loadFailed": "Falha ao carregar a base de conhecimento",
@@ -3243,7 +3250,9 @@
         "savedIndexFailed": "Salvo, mas a indexação semântica falhou ({message}). A busca por palavras-chave continua funcionando; use Reindexar para tentar novamente.",
         "savedNotIndexed": "Salvo, mas a indexação falhou ({message}). O documento ainda não pode ser encontrado na busca; use Reindexar para tentar novamente.",
         "savedKeywordOnly": "Salvo apenas com busca por palavras-chave — não foi possível descriptografar sua chave de embeddings (verifique a ENCRYPTION_KEY e informe a chave novamente)."
-      }
+      },
+      "whatsappPaymentInvalid": "Escolha uma propriedade e uma configuração de pagamento.",
+      "whatsappPaymentInactive": "Esta configuração de pagamento não está ativa no WhatsApp."
     },
     "automations": {
       "copyName": "{name} (Cópia)",

@@ -1,12 +1,15 @@
 import type {
   InteractiveButtonsPayload,
   InteractiveCarouselPayload,
+  InteractivePaymentPayload,
 } from '@/lib/whatsapp/interactive';
 import { INTERACTIVE_LIMITS } from '@/lib/whatsapp/meta-api';
 import type { AgentRoom, Guests } from './pms';
 
 export type BookingMessage =
-  InteractiveButtonsPayload | InteractiveCarouselPayload;
+  | InteractiveButtonsPayload
+  | InteractiveCarouselPayload
+  | InteractivePaymentPayload;
 
 /** What a button carries, so a tap needs no AI to understand it. */
 export interface StayChoice extends Guests {
@@ -16,7 +19,14 @@ export interface StayChoice extends Guests {
   offer?: string;
 }
 export type TapAction =
-  'details' | 'photos' | 'rules' | 'choose' | 'book' | 'change';
+  | 'details'
+  | 'photos'
+  | 'rules'
+  | 'choose'
+  | 'book'
+  | 'advance'
+  | 'full'
+  | 'change';
 export interface BookingTap extends StayChoice {
   action: TapAction;
 }
@@ -28,6 +38,8 @@ const TITLES: Record<TapAction, string> = {
   rules: 'House rules',
   choose: 'Choose this room',
   book: 'Yes, book',
+  advance: 'Pay advance',
+  full: 'Pay full',
   change: 'Change something',
 };
 

@@ -128,7 +128,7 @@ export class PmsReservationSyncError extends Error {
   }
 }
 
-function normalizedEmail(value: string | null): string | null {
+export function normalizedEmail(value: string | null): string | null {
   if (!value) return null;
   const result = value.trim().toLowerCase();
   return EMAIL_PATTERN.test(result) ? result : null;
@@ -151,7 +151,7 @@ function isQuestionableEmail(value: string): boolean {
   return /(^|[._-])(no[-_]?reply|relay|noreply)([._-]|$)/i.test(local ?? '');
 }
 
-function safeName(value: string | null): string | null {
+export function safeName(value: string | null): string | null {
   if (!value) return null;
   const result = value.trim();
   return result ? result.slice(0, MAX_NAME_LENGTH) : null;
@@ -199,7 +199,7 @@ export function isStaleReservationSnapshot(
   return stored !== null && (incoming === null || stored > incoming);
 }
 
-function shouldEnrichEmail(email: string | null): email is string {
+export function shouldEnrichEmail(email: string | null): email is string {
   return email !== null && !isQuestionableEmail(email);
 }
 

@@ -96,6 +96,9 @@ function fakePms(rooms: AgentRoom[]) {
       unavailable: [],
     })),
     quote,
+    startPayment: vi.fn<BookingPms['startPayment']>(),
+    findBooking: vi.fn<BookingPms['findBooking']>(),
+    readPayment: vi.fn<BookingPms['readPayment']>(),
   };
 }
 

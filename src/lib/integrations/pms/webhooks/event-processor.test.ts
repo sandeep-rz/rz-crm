@@ -608,3 +608,69 @@ describe('guest.updated event dispatch', () => {
     expect(scheduleAutomations).not.toHaveBeenCalled();
   });
 });
+
+describe('a first booking from someone who already chatted', () => {
+  const run = async (outcomes: string[], linked: boolean) => {
+    const store = new MemoryEventStore();
+    const complete = vi.fn(async () => outcomes.shift()!);
+    const linkGuest = vi.fn(async () => linked);
+    const booking: PmsReservation = {
+      ...reservation,
+      sourceType: 'pms_reservations',
+      sourceVersion: '2',
+      canonicalAliases: ['room-1'],
+      guestResolution: 'resolved',
+    };
+    const result = await processPmsWebhookEvent(
+      { ...claim, sourceType: 'pms_reservations', sourceVersion: '2' },
+      {
+        store,
+        createProvider: () =>
+          ({
+            getCanonicalReservation: async () => booking,
+          }) as unknown as PmsProvider,
+        reservationStore: {
+          syncCanonicalReservation: async () => ({
+            reservationId: 'local-1',
+            contactId: null,
+            contactCreated: false,
+            externalGuestMapped: false,
+            skippedStale: false,
+          }),
+        } as unknown as PmsReservationSyncStore,
+        completeCanonicalEvent: complete,
+        linkGuest,
+        now: () => NOW,
+      }
+    );
+    return { result, store, complete, linkGuest };
+  };
+
+  it('links the contact and plans the automations in the same run', async () => {
+    const { result, complete, linkGuest } = await run(
+      ['guest_unresolved', 'processed'],
+      true
+    );
+    expect(result.status).toBe('processed');
+    expect(linkGuest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'account-1',
+        propertyId: 'property-1',
+      })
+    );
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries later when there is no single clear match', async () => {
+    const { result, store, complete } = await run(['guest_unresolved'], false);
+    expect(result).toMatchObject({ status: 'failed', retryable: true });
+    expect(complete).toHaveBeenCalledOnce();
+    expect(store.failures.size).toBe(1);
+  });
+
+  it('does not touch a guest who is already linked', async () => {
+    const { result, linkGuest } = await run(['processed'], true);
+    expect(result.status).toBe('processed');
+    expect(linkGuest).not.toHaveBeenCalled();
+  });
+});

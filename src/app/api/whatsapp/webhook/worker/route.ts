@@ -2,6 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { runWhatsAppWorker } from '@/lib/whatsapp/webhook-runtime';
+import { checkDuePayments } from '@/lib/ai/booking-agent/payments';
+import { checkDueBookingLinks } from '@/lib/ai/booking-agent/website-bookings';
 import { cleanupDeletedConversationUploads } from '@/lib/inbox/delete-conversation';
 export const maxDuration = 120;
 export async function POST(request: Request) {
@@ -21,6 +23,17 @@ export async function POST(request: Request) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     );
     const deadline = Date.now() + 55_000;
+    // Paid guests come first; a slow delivery queue must not delay their answer.
+    try {
+      await checkDuePayments(db, Date.now() + 20_000);
+    } catch {
+      console.warn('[whatsapp] booking payment checks deferred');
+    }
+    try {
+      await checkDueBookingLinks(db, Date.now() + 20_000);
+    } catch {
+      console.warn('[whatsapp] website booking checks deferred');
+    }
     const result = await runWhatsAppWorker(db);
     try {
       await cleanupDeletedConversationUploads(

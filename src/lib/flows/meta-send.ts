@@ -3,6 +3,7 @@ import {
   sendInteractiveCarousel,
   sendInteractiveList,
   sendMediaMessage,
+  sendPaymentRequest,
   sendTextMessage,
   type InteractiveButton,
   type InteractiveListSection,
@@ -11,6 +12,7 @@ import {
 import type {
   InteractiveButtonsPayload,
   InteractiveCarouselPayload,
+  InteractivePaymentPayload,
   StoredInteractivePayload,
 } from '@/lib/whatsapp/interactive';
 import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
@@ -392,7 +394,10 @@ export async function engineSendBookingMessage(args: {
   userId: string;
   conversationId: string;
   contactId: string;
-  payload: InteractiveButtonsPayload | InteractiveCarouselPayload;
+  payload:
+    | InteractiveButtonsPayload
+    | InteractiveCarouselPayload
+    | InteractivePaymentPayload;
   text: string;
 }): Promise<{ whatsapp_message_id: string }> {
   const { payload, text, ...base } = args;
@@ -402,6 +407,12 @@ export async function engineSendBookingMessage(args: {
     contentText: text,
     aiGenerated: true,
   };
+  if (payload.kind === 'payment')
+    return sendInteractiveViaMeta({
+      ...shared,
+      kind: 'payment',
+      payment: payload.payment,
+    });
   return payload.kind === 'carousel'
     ? sendInteractiveViaMeta({
         ...shared,
@@ -416,7 +427,7 @@ export async function engineSendBookingMessage(args: {
       });
 }
 
-interface SendCarouselEngineArgs {
+interface SendBookingEngineArgs {
   onBeforeMeta?: () => Promise<void>;
   onMetaAccepted?: (messageId: string) => Promise<void>;
   accountId: string;
@@ -424,7 +435,6 @@ interface SendCarouselEngineArgs {
   conversationId: string;
   contactId: string;
   bodyText: string;
-  cards: InteractiveCarouselPayload['cards'];
 }
 
 type SendInput = (
@@ -433,7 +443,14 @@ type SendInput = (
       headerImageUrl?: string;
     })
   | (SendInteractiveListEngineArgs & { kind: 'list' })
-  | (SendCarouselEngineArgs & { kind: 'carousel' })
+  | (SendBookingEngineArgs & {
+      kind: 'carousel';
+      cards: InteractiveCarouselPayload['cards'];
+    })
+  | (SendBookingEngineArgs & {
+      kind: 'payment';
+      payment: InteractivePaymentPayload['payment'];
+    })
 ) & { contentText?: string; aiGenerated?: boolean };
 
 async function sendInteractiveViaMeta(
@@ -499,6 +516,16 @@ async function sendInteractiveViaMeta(
         to: phone,
         bodyText: input.bodyText,
         cards: input.cards,
+      });
+      return r.messageId;
+    }
+    if (input.kind === 'payment') {
+      const r = await sendPaymentRequest({
+        phoneNumberId,
+        accessToken,
+        to: phone,
+        bodyText: input.bodyText,
+        payment: input.payment,
       });
       return r.messageId;
     }
@@ -569,14 +596,16 @@ async function sendInteractiveViaMeta(
         }
       : input.kind === 'carousel'
         ? { kind: 'carousel', body: input.bodyText, cards: input.cards }
-        : {
-            kind: 'list',
-            body: input.bodyText,
-            header: input.headerText,
-            footer: input.footerText,
-            button_label: input.buttonLabel,
-            sections: input.sections,
-          };
+        : input.kind === 'payment'
+          ? { kind: 'payment', body: input.bodyText, payment: input.payment }
+          : {
+              kind: 'list',
+              body: input.bodyText,
+              header: input.headerText,
+              footer: input.footerText,
+              button_label: input.buttonLabel,
+              sections: input.sections,
+            };
 
   const { error: msgErr } = await db.from('messages').insert({
     conversation_id: input.conversationId,

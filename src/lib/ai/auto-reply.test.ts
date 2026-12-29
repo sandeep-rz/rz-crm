@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   loadBookingPms: vi.fn(),
   runBookingAgent: vi.fn(),
   answerTap: vi.fn(),
+  closeUnpaid: vi.fn(),
+  rememberBookingLink: vi.fn(),
   engineSendBookingMessage: vi.fn(),
   engineSendText: vi.fn(),
   loadAccountMetaCredentials: vi.fn(),
@@ -43,6 +45,13 @@ vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }));
 vi.mock('./generate', () => ({ generateReply: h.generateReply }));
 vi.mock('./booking-agent/pms', () => ({ loadBookingPms: h.loadBookingPms }));
 vi.mock('./booking-agent/run', () => ({ runBookingAgent: h.runBookingAgent }));
+vi.mock('./booking-agent/payments', () => ({
+  closeUnpaid: h.closeUnpaid,
+  createPaymentDesk: () => ({}),
+}));
+vi.mock('./booking-agent/website-bookings', () => ({
+  rememberBookingLink: h.rememberBookingLink,
+}));
 vi.mock('./booking-agent/taps', () => ({ answerTap: h.answerTap }));
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendBookingMessage: h.engineSendBookingMessage,
@@ -521,6 +530,37 @@ describe('dispatchInboundToAiReply — booking cards and taps', () => {
     await dispatchInboundToAiReply(ARGS);
     expect(h.engineSendText).not.toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  it('closes a payment request the guest never received', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    h.closeUnpaid.mockClear();
+    h.runBookingAgent.mockResolvedValue({
+      text: 'Pay here',
+      message: { kind: 'payment', body: 'Pay', payment: { reference: 'DW-1' } },
+      fallback: 'https://stay.test/checkout',
+      handoff: false,
+    });
+    // The guest wrote again before it was sent.
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }];
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.closeUnpaid).toHaveBeenCalledTimes(1);
+    expect(h.engineSendBookingMessage).not.toHaveBeenCalled();
+    // WhatsApp refused it: the guest gets the website link.
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }];
+    h.engineSendBookingMessage.mockRejectedValue(
+      new MetaApiError('refused', { httpStatus: 400 })
+    );
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.closeUnpaid).toHaveBeenLastCalledWith(expect.anything(), 'DW-1');
+    expect(h.engineSendText).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: 'https://stay.test/checkout' })
+    );
+    expect(h.rememberBookingLink).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'conv-1' }),
+      'https://stay.test/checkout'
+    );
   });
 
   it('answers a tap without AI, even at the reply cap', async () => {

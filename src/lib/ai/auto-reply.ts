@@ -10,7 +10,9 @@ import { latestUserMessage } from './query';
 import { isBookingAgentLiveTarget } from './booking-agent/live-gate';
 import { needsNoReply } from './booking-agent/acknowledgement';
 import { readTap, type BookingTap } from './booking-agent/cards';
-import { loadBookingPms } from './booking-agent/pms';
+import { closeUnpaid, createPaymentDesk } from './booking-agent/payments';
+import { loadBookingPms, type BookingPms } from './booking-agent/pms';
+import { rememberBookingLink } from './booking-agent/website-bookings';
 import { runBookingAgent } from './booking-agent/run';
 import { answerTap } from './booking-agent/taps';
 import type { AiConfig, ChatMessage, GenerateResult } from './types';
@@ -180,8 +182,19 @@ export async function dispatchInboundToAiReply(
       );
     }
 
+    const guestPhone = blockedContact?.phone;
+    const openDesk = (pms: BookingPms) =>
+      guestPhone
+        ? createPaymentDesk(db, pms, {
+            accountId,
+            conversationId,
+            contactId,
+            userId: configOwnerUserId,
+            phone: guestPhone,
+          })
+        : undefined;
     const generated = tap
-      ? await generateTapReply(db, accountId, messages, tap)
+      ? await generateTapReply(db, accountId, messages, tap, openDesk)
       : await generateAutoReply({
           db,
           accountId,
@@ -195,9 +208,15 @@ export async function dispatchInboundToAiReply(
             latestUserMessage(messages)
           ),
           liveBooking,
+          openDesk,
         });
     if (!generated) return;
     const { text, message, fallback, handoff, usage } = generated;
+    // A payment request the guest never receives must not block the next one.
+    const discard = async () => {
+      if (message?.kind === 'payment')
+        await closeUnpaid(db, message.payment.reference);
+    };
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
@@ -247,6 +266,7 @@ export async function dispatchInboundToAiReply(
       inboundMessageId &&
       (await hasNewerInbound(db, conversationId, inboundMessageId))
     ) {
+      await discard();
       return;
     }
 
@@ -267,9 +287,11 @@ export async function dispatchInboundToAiReply(
       // service role, or the migration not applied. Log it loudly: a
       // silent return makes "auto-reply never fires" undiagnosable.
       console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr);
+    }
+    if (claimErr || claimed !== true) {
+      await discard();
       return;
     }
-    if (claimed !== true) return;
 
     const target = {
       accountId,
@@ -289,23 +311,30 @@ export async function dispatchInboundToAiReply(
           `[ai auto-reply] WhatsApp refused the ${message.kind} message, sending text:`,
           err.message
         );
+        await discard();
         target.text = fallback ?? text;
       }
     }
     await engineSendText({ ...target, aiGenerated: true });
+    if (liveBooking) await rememberBookingLink(db, target, target.text);
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err);
   }
 }
 
+type OpenDesk = (
+  pms: BookingPms
+) => ReturnType<typeof createPaymentDesk> | undefined;
+
 async function generateTapReply(
   db: ReturnType<typeof supabaseAdmin>,
   accountId: string,
   messages: ChatMessage[],
-  tap: BookingTap
+  tap: BookingTap,
+  openDesk: OpenDesk
 ): Promise<GenerateResult | null> {
   const pms = await loadBookingPms(db, accountId);
-  return pms && answerTap(pms, messages, tap);
+  return pms && answerTap(pms, messages, tap, openDesk(pms));
 }
 
 async function generateAutoReply(args: {
@@ -315,8 +344,10 @@ async function generateAutoReply(args: {
   messages: ChatMessage[];
   knowledge: string[];
   liveBooking: boolean;
+  openDesk: OpenDesk;
 }): Promise<GenerateResult | null> {
-  const { db, accountId, config, messages, knowledge, liveBooking } = args;
+  const { db, accountId, config, messages, knowledge, liveBooking, openDesk } =
+    args;
 
   if (liveBooking) {
     try {
@@ -327,6 +358,7 @@ async function generateAutoReply(args: {
           pms,
           messages,
           knowledge,
+          desk: openDesk(pms),
         });
       }
     } catch (err) {

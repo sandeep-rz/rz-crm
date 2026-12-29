@@ -70,6 +70,11 @@ export interface Quote {
   offers: Offer[];
   payment: 'website' | 'host_gateway';
   checkout_url: string | null;
+  /** Set when this stay can be paid inside WhatsApp. */
+  whatsapp_payment?: {
+    provider: 'razorpay';
+    merchant_id: string | null;
+  } | null;
 }
 export interface QuoteInput {
   property_id: number;
@@ -80,13 +85,55 @@ export interface QuoteInput {
   coupon?: string;
 }
 
-/** Everything the agent may read from the PMS for one CRM workspace. */
+export interface PaymentInput extends QuoteInput {
+  request_id: string;
+  pay: 'advance' | 'full';
+  total: number;
+  amount: number;
+  guest: { name: string; phone: string; email: string };
+}
+export interface StartedPayment {
+  id: string;
+  reference: string;
+  status: 'pending' | 'paid';
+  amount_paise: number;
+  expires_at: string;
+  seller: { name: string; city: string | null; postal_code: string | null };
+}
+export interface PaymentState {
+  id: string;
+  status: 'pending' | 'booked' | 'cancelled' | 'expired' | 'not_confirmed';
+  refund_by: 'host' | 'bank' | null;
+  booking_url: string | null;
+}
+
+/** A confirmed booking made on the website. Amounts are in rupees. */
+export interface WebsiteBooking {
+  reservation_id: string;
+  check_in: string;
+  check_out: string;
+  total: number;
+  paid: number;
+  rooms: (Guests & { name: string })[];
+  booking_url: string;
+}
+
+/** Everything the agent may use from the PMS for one CRM workspace. */
 export interface BookingPms {
   rooms: AgentRoom[];
   search(
     input: { check_in: string; check_out: string } & Guests
   ): Promise<SearchResult>;
   quote(input: QuoteInput): Promise<Quote>;
+  startPayment(input: PaymentInput): Promise<StartedPayment>;
+  /** Read back from the host's Razorpay account while the answer is still open. */
+  readPayment(id: string): Promise<PaymentState>;
+  /** The newest confirmed website booking made with this phone number. */
+  findBooking(input: {
+    property_id: number;
+    phone: string;
+    since: string;
+  }): Promise<WebsiteBooking | null>;
 }
 
 const cache = new Map<
@@ -207,6 +254,30 @@ export async function connect(
       quote: async (input) =>
         (await client.post<{ data: Quote }>(`${BASE}/quote`, input, scope))
           .data,
+      startPayment: async (input) =>
+        (
+          await client.post<{ data: StartedPayment }>(
+            `${BASE}/payments`,
+            input,
+            scope
+          )
+        ).data,
+      readPayment: async (id) =>
+        (
+          await client.get<{ data: PaymentState }>(
+            `${BASE}/payments/${id}`,
+            undefined,
+            scope
+          )
+        ).data,
+      findBooking: async (input) =>
+        (
+          await client.post<{ data: { booking: WebsiteBooking | null } }>(
+            `${BASE}/bookings/find`,
+            input,
+            scope
+          )
+        ).data.booking,
     };
   }
   throw lastError;

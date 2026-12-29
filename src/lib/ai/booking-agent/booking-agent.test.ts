@@ -92,6 +92,9 @@ function fakePms(change: Partial<Quote> = {}) {
     quote: vi
       .fn<BookingPms['quote']>()
       .mockResolvedValue({ ...quoted, ...change }),
+    startPayment: vi.fn<BookingPms['startPayment']>(),
+    findBooking: vi.fn<BookingPms['findBooking']>(),
+    readPayment: vi.fn<BookingPms['readPayment']>(),
   };
 }
 const details = {

@@ -1283,6 +1283,182 @@ export async function sendInteractiveCarousel(
   return { messageId: data.messages[0].id };
 }
 
+export interface PaymentRequest {
+  /** WhatsApp payment configuration that is linked to the host's gateway. */
+  configuration: string;
+  /** Our payment reference. WhatsApp accepts each one only once. */
+  reference: string;
+  /** What the guest pays for, up to 60 characters. */
+  item: string;
+  amountPaise: number;
+  /** ISO time after which the guest can no longer pay. */
+  expiresAt: string;
+  seller: { name: string; city: string; postal_code: string };
+}
+
+/**
+ * Ask for a payment inside WhatsApp (India, Razorpay).
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/payments/payments-in/pg
+ */
+export async function sendPaymentRequest(args: {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  bodyText: string;
+  payment: PaymentRequest;
+}): Promise<MetaSendResult> {
+  const { bodyText, payment } = args;
+  validateInteractiveBody(bodyText);
+  const amount = { value: payment.amountPaise, offset: 100 };
+  const { seller } = payment;
+  return sendInteractive(args, {
+    type: 'order_details',
+    body: { text: bodyText },
+    action: {
+      name: 'review_and_pay',
+      parameters: {
+        reference_id: payment.reference,
+        type: 'digital-goods',
+        currency: 'INR',
+        total_amount: amount,
+        payment_settings: [
+          {
+            type: 'payment_gateway',
+            payment_gateway: {
+              type: 'razorpay',
+              configuration_name: payment.configuration,
+              // The PMS finds the payment in Razorpay by this receipt.
+              razorpay: {
+                receipt: payment.reference,
+                notes: { reference: payment.reference },
+              },
+            },
+          },
+        ],
+        order: {
+          status: 'pending',
+          expiration: {
+            timestamp: String(Math.floor(Date.parse(payment.expiresAt) / 1000)),
+            description: 'The time to pay has ended.',
+          },
+          items: [
+            {
+              retailer_id: payment.reference,
+              name: payment.item,
+              amount,
+              quantity: 1,
+              country_of_origin: 'India',
+              importer_name: seller.name,
+              importer_address: {
+                address_line1: seller.name,
+                city: seller.city,
+                postal_code: seller.postal_code,
+                country_code: 'IN',
+              },
+            },
+          ],
+          subtotal: amount,
+          tax: { value: 0, offset: 100, description: 'Included in the price' },
+        },
+      },
+    },
+  });
+}
+
+/** Takes the pay button away. Meta refuses when the guest has paid or is paying now. */
+export async function cancelPaymentRequest(args: {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  bodyText: string;
+  reference: string;
+}): Promise<MetaSendResult> {
+  return sendInteractive(args, {
+    type: 'order_status',
+    body: { text: args.bodyText },
+    action: {
+      name: 'review_order',
+      parameters: {
+        reference_id: args.reference,
+        order: { status: 'canceled', description: 'Replaced' },
+      },
+    },
+  });
+}
+
+async function sendInteractive(
+  args: { phoneNumberId: string; accessToken: string; to: string },
+  interactive: Record<string, unknown>
+): Promise<MetaSendResult> {
+  await guardMetaSend(args.phoneNumberId);
+  const response = await fetch(
+    `${META_API_BASE}/${args.phoneNumberId}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${args.accessToken}`,
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        ...recipientFields(args.to),
+        type: 'interactive',
+        interactive,
+      }),
+    }
+  );
+  if (!response.ok)
+    await throwMetaError(response, `Meta API error: ${response.status}`);
+  const data = await response.json();
+  return { messageId: data.messages[0].id };
+}
+
+export interface PaymentConfiguration {
+  name: string;
+  provider: string;
+  /** The gateway's own account id. */
+  merchantId: string | null;
+  active: boolean;
+}
+
+/** Payment configurations set up in WhatsApp Manager. */
+export async function listPaymentConfigurations(args: {
+  wabaId: string;
+  accessToken: string;
+}): Promise<PaymentConfiguration[]> {
+  const response = await fetch(
+    `${META_API_BASE}/${args.wabaId}/payment_configurations`,
+    {
+      headers: { Authorization: `Bearer ${args.accessToken}` },
+      signal: AbortSignal.timeout(10_000),
+    }
+  );
+  if (!response.ok)
+    await throwMetaError(response, `Meta API error: ${response.status}`);
+  const body = (await response.json()) as {
+    data?: {
+      payment_configurations?: {
+        configuration_name?: string;
+        provider_name?: string;
+        provider_mid?: string;
+        status?: string;
+      }[];
+    }[];
+  };
+  return (body.data ?? [])
+    .flatMap((group) => group.payment_configurations ?? [])
+    .flatMap((row) =>
+      row.configuration_name
+        ? {
+            name: row.configuration_name,
+            provider: (row.provider_name ?? '').toLowerCase(),
+            merchantId: row.provider_mid ?? null,
+            active: row.status?.toLowerCase() === 'active',
+          }
+        : []
+    );
+}
+
 export interface InteractiveListRow {
   /** Stable id sent back in the webhook when tapped (≤ 200 chars). */
   id: string;

@@ -1,4 +1,5 @@
 import { PmsProviderError } from '@/lib/integrations/pms/provider';
+import { INTERACTIVE_LIMITS } from '@/lib/whatsapp/meta-api';
 import type { AiTool, AiToolCall } from '../providers/tools';
 import type { ChatMessage } from '../types';
 import {
@@ -9,7 +10,15 @@ import {
   type BookingMessage,
   type RoomOption,
 } from './cards';
-import type { AgentRoom, BookingPms, Guests, Offer, Quote } from './pms';
+import type { PaymentDesk } from './payments';
+import type {
+  AgentRoom,
+  BookingPms,
+  Guests,
+  Offer,
+  Quote,
+  QuoteInput,
+} from './pms';
 
 const date = { type: 'string', description: 'YYYY-MM-DD' };
 const guestFields = {
@@ -122,14 +131,44 @@ export const BOOKING_TOOLS: AiTool[] = [
   {
     name: 'send_booking_link',
     description:
-      'Sends the payment link. Only after the guest has said yes to a quote. Use the same details as that quote.',
-    parameters: quoteFields,
+      'Starts the payment. Only after the guest has said yes to a quote. Use the same details as that quote.',
+    parameters: {
+      ...quoteFields,
+      properties: {
+        ...quoteFields.properties,
+        pay: {
+          type: 'string',
+          enum: ['advance', 'full'],
+          description: 'Only if the guest said how much they want to pay now.',
+        },
+        guest_name: {
+          type: 'string',
+          description: 'Full name, only if the guest gave it.',
+        },
+        guest_email: {
+          type: 'string',
+          description: 'Email exactly as the guest wrote it.',
+        },
+      },
+    },
+  },
+  {
+    name: 'check_payment',
+    description:
+      'Tells the guest whether the payment requested in this chat has arrived and the booking is confirmed.',
+    parameters: { type: 'object', properties: {} },
   },
 ];
 
 /** `reply` ends the turn with a message written by us. `result` goes back to the model. */
 export type ToolOutcome =
-  | { reply: string; message?: BookingMessage; handoff?: boolean }
+  | {
+      reply: string;
+      message?: BookingMessage;
+      /** Sent when WhatsApp refuses `message`. */
+      fallback?: string;
+      handoff?: boolean;
+    }
   | { result: string };
 
 class ToolInputError extends Error {}
@@ -147,12 +186,15 @@ const REASONS: Record<string, string> = {
   not_bookable_online: 'This room cannot be booked online.',
   rooms_cannot_be_combined: 'These rooms cannot be booked together.',
   cannot_quote: 'This stay cannot be priced online.',
+  price_changed: 'The price has just changed. Call show_quote again.',
+  booking_paused: 'The host has paused online booking for this property.',
 };
 
 export async function runBookingTool(
   pms: BookingPms,
   history: ChatMessage[],
-  call: AiToolCall
+  call: AiToolCall,
+  desk?: PaymentDesk
 ): Promise<ToolOutcome> {
   try {
     if (!call.args) throw new ToolInputError('Arguments must be an object.');
@@ -163,8 +205,15 @@ export async function runBookingTool(
         pms,
         history,
         call.args,
-        call.name === 'send_booking_link'
+        call.name === 'send_booking_link',
+        desk
       );
+    if (call.name === 'check_payment') {
+      const update = await desk?.check();
+      return update
+        ? { reply: update.text, message: update.message }
+        : failed('No payment was requested in this chat.');
+    }
     throw new ToolInputError('Unknown tool.');
   } catch (err) {
     if (err instanceof ToolInputError) return failed(err.message);
@@ -313,7 +362,8 @@ async function quote(
   pms: BookingPms,
   history: ChatMessage[],
   args: Record<string, unknown>,
-  wantsLink: boolean
+  wantsLink: boolean,
+  desk?: PaymentDesk
 ): Promise<ToolOutcome> {
   const stay = {
     check_in: readDate(args.check_in, 'check_in'),
@@ -373,7 +423,7 @@ async function quote(
       );
   }
 
-  const result = await pms.quote({
+  const quoteInput: QuoteInput = {
     property_id: propertyId,
     ...stay,
     rooms: chosen.map((row, i) => ({
@@ -383,7 +433,8 @@ async function quote(
     })),
     ...(offer?.id ? { offer_id: offer.id } : {}),
     ...(offer?.coupon ? { coupon: offer.coupon } : {}),
-  });
+  };
+  const result = await pms.quote(quoteInput);
   if (offer && !(offer.coupon ? result.coupon_applied : result.offer_applied))
     throw new ToolInputError(
       'This offer does not apply to this stay. Tell the guest and quote without it.'
@@ -395,6 +446,25 @@ async function quote(
   );
   const intro = safeLine(args.intro);
   const closing = safeLine(args.closing);
+
+  // Several rooms are paid on the website for now.
+  const payHere =
+    !!desk &&
+    !!result.whatsapp_payment &&
+    chosen.length === 1 &&
+    (await desk.accepts(propertyId));
+  const [{ room, guests, mealPlan }] = chosen;
+  const choice = {
+    roomId: room.id,
+    ...stay,
+    ...guests,
+    ...(offer ? { offer: offer.name } : {}),
+  };
+  const payButtons = payHere
+    ? result.pay_later > 0
+      ? [stayButton('advance', choice), stayButton('full', choice)]
+      : [stayButton('full', choice, 'Pay now')]
+    : [stayButton('book', choice)];
 
   // The link goes out only if the guest has seen exactly this quote. A changed price,
   // room, date or guest count shows the new quote instead.
@@ -413,36 +483,137 @@ async function quote(
       (wantsLink ? '' : closing) || 'Would you like to book this?'
     );
     // Several rooms or a meal plan do not fit in a button, so the guest types yes instead.
-    if (chosen.length > 1 || chosen[0].mealPlan) return { reply };
-    const [{ room, guests }] = chosen;
-    const choice = { roomId: room.id, ...stay, ...guests };
+    if (chosen.length > 1 || mealPlan) return { reply };
+    const plain = { ...choice, offer: undefined };
+    const buttons = [
+      ...payButtons,
+      others.length > 0
+        ? stayButton(
+            'choose',
+            { ...choice, offer: others[0].name },
+            `Apply ${offerValue(others[0])}`
+          )
+        : null,
+      stayButton('change', plain),
+    ].filter((button) => button !== null);
     return {
       reply,
-      message: withButtons(reply, [
-        stayButton('book', { ...choice, offer: offer?.name }),
-        others.length > 0
-          ? stayButton(
-              'choose',
-              { ...choice, offer: others[0].name },
-              `Apply ${offerValue(others[0])}`
-            )
-          : null,
-        stayButton('change', choice),
-      ]),
+      // WhatsApp allows 3. The guest can always type a change.
+      message: withButtons(
+        reply,
+        buttons.slice(0, INTERACTIVE_LIMITS.maxButtons)
+      ),
     };
   }
-  if (result.payment !== 'website' || !result.checkout_url)
-    return { reply: intro, handoff: true };
-  return {
-    reply: join(
-      intro || 'Here is your booking link:',
-      result.checkout_url,
-      result.instant
-        ? 'Your booking is confirmed once the payment goes through.'
-        : 'The host confirms your booking after you complete this step.',
-      closing
-    ),
-  };
+
+  const link =
+    result.payment === 'website' && result.checkout_url
+      ? join(
+          intro || 'Here is your booking link:',
+          result.checkout_url,
+          result.instant
+            ? 'Your booking is confirmed once the payment goes through.'
+            : 'The host confirms your booking after you complete this step.',
+          closing
+        )
+      : '';
+  if (payHere) {
+    const pay =
+      result.pay_later === 0
+        ? 'full'
+        : args.pay === 'advance' || args.pay === 'full'
+          ? args.pay
+          : null;
+    if (!pay) {
+      const reply = `Would you like to pay the advance of ${money(result.pay_now)} now, or the full ${money(result.total)}?`;
+      return {
+        reply,
+        message: mealPlan ? undefined : withButtons(reply, payButtons),
+      };
+    }
+    const amount = pay === 'advance' ? result.pay_now : result.total;
+    const guest = readGuest(args, history) ?? (await desk.lastGuest());
+    if (!guest)
+      return {
+        reply: `Great, you will pay ${pay === 'advance' ? 'the advance of' : 'the full'} ${money(amount)} here on WhatsApp.\n\nPlease reply with your *full name* and *email address* for the booking.`,
+      };
+    const dates = `${showDate(result.check_in)} to ${showDate(result.check_out)}`;
+    const name = result.rooms[0].name;
+    let outcome;
+    try {
+      outcome = await desk.request({
+        propertyId,
+        quoteInput,
+        quote: result,
+        guest,
+        choice: {
+          stay: choice,
+          room: name,
+          dates,
+          pay,
+          amount,
+          total: result.total,
+        },
+        body: (expiresAt) =>
+          join(
+            `*${name}*\n${dates}\n${showGuests(result.rooms[0])}`,
+            pay === 'advance'
+              ? `Advance: *${money(amount)}*\nLater: ${money(result.pay_later)}`
+              : `Full amount: *${money(amount)}*`,
+            `Tap *Review and pay* before ${showTime(expiresAt)}. Your booking is confirmed once the payment goes through.`
+          ),
+      });
+    } catch (err) {
+      const code =
+        err instanceof PmsProviderError ? err.diagnostics?.providerCode : '';
+      if (code === 'invalid_guest_name' || code === 'invalid_guest_email')
+        return {
+          reply: `That ${code === 'invalid_guest_name' ? 'name' : 'email address'} does not look right. Please send your *full name* and *email address* again.`,
+        };
+      // The guest must hear about these. Anything else can still be paid on the website.
+      if (REASONS[code ?? '']) throw err;
+      console.error('[booking agent] payment request failed:', code || err);
+      outcome = { kind: 'unavailable' as const };
+    }
+    if (outcome.kind === 'ready')
+      return {
+        reply: outcome.message.body,
+        message: outcome.message,
+        fallback:
+          link ||
+          'Sorry, I cannot take the payment here right now. The host will help you.',
+      };
+    if (outcome.kind === 'already_sent')
+      return {
+        reply:
+          'Your payment request is already above. Tap *Review and pay* on it to finish.',
+      };
+    if (outcome.kind === 'busy')
+      return {
+        reply:
+          'Your earlier payment is still being processed, so I cannot open another one yet. I will message you here once it is done.',
+      };
+  }
+  return link ? { reply: link } : { reply: intro, handoff: true };
+}
+
+/** Booking emails go here, so the address must be one the guest really typed. */
+function readGuest(
+  args: Record<string, unknown>,
+  history: ChatMessage[]
+): { name: string; email: string } | null {
+  const name =
+    typeof args.guest_name === 'string' ? args.guest_name.trim() : '';
+  const email =
+    typeof args.guest_email === 'string' ? args.guest_email.trim() : '';
+  const typed = history.some(
+    (turn) =>
+      turn.role === 'user' &&
+      turn.content.toLowerCase().includes(email.toLowerCase())
+  );
+  return name && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && typed
+    ? { name, email }
+    : null;
 }
 
 const join = (...parts: (string | false)[]) =>
@@ -463,7 +634,7 @@ export function money(value: number): string {
     maximumFractionDigits: 2,
   })}`;
 }
-const showDate = (iso: string) =>
+export const showDate = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', {
     timeZone: 'UTC',
     weekday: 'short',
@@ -471,10 +642,16 @@ const showDate = (iso: string) =>
     month: 'short',
     year: 'numeric',
   }).format(new Date(`${iso}T00:00:00Z`));
+const showTime = (iso: string) =>
+  new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(iso));
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
-const showGuests = (guests: Guests) =>
+export const showGuests = (guests: Guests) =>
   [
     plural(guests.adults, 'adult', 'adults'),
     guests.children > 0 && plural(guests.children, 'child', 'children'),

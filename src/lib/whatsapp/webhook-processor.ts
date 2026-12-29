@@ -22,6 +22,10 @@ import { reopenClosedConversation } from '@/lib/conversations/reopen';
 import { runAutomationsForTrigger } from '@/lib/automations/engine';
 import { dispatchInboundToFlows } from '@/lib/flows/engine';
 import { readTap } from '@/lib/ai/booking-agent/cards';
+import {
+  handlePaymentStatus,
+  type PaymentStatus,
+} from '@/lib/ai/booking-agent/payments';
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 import { notifyInboundMessagePush } from '@/lib/push/notify-inbound-message';
@@ -131,6 +135,9 @@ interface WhatsAppWebhookEntry {
       messages?: WhatsAppMessage[];
       statuses?: Array<{
         id: string;
+        /** "payment" for a payment update, which is not about a message. */
+        type?: string;
+        payment?: PaymentStatus['payment'];
         status: string;
         timestamp: string;
         recipient_id: string;
@@ -181,6 +188,14 @@ export async function processWebhook(
       // Handle status updates
       if (value.statuses) {
         for (const status of value.statuses) {
+          if (status.type === 'payment') {
+            await handlePaymentStatus(
+              supabaseAdmin(),
+              value.metadata?.phone_number_id,
+              status
+            );
+            continue;
+          }
           await handleStatusUpdate(
             status,
             receipt,

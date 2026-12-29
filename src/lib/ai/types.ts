@@ -9,6 +9,7 @@
 import type {
   InteractiveButtonsPayload,
   InteractiveCarouselPayload,
+  InteractivePaymentPayload,
 } from '@/lib/whatsapp/interactive';
 
 export type AiProvider = 'openai' | 'anthropic' | 'openai_compatible';
@@ -66,7 +67,10 @@ export interface GenerateResult {
   /** The reply text, with any handoff sentinel stripped. */
   text: string;
   /** The same reply as photo cards or buttons, when the booking agent has one. */
-  message?: InteractiveButtonsPayload | InteractiveCarouselPayload;
+  message?:
+    | InteractiveButtonsPayload
+    | InteractiveCarouselPayload
+    | InteractivePaymentPayload;
   /** Sent when WhatsApp refuses `message` and `text` makes no sense without it. */
   fallback?: string;
   /** True when the model asked to hand off to a human (auto-reply mode). */

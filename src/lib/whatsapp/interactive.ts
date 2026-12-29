@@ -21,7 +21,11 @@
 // mid-conversation.
 // ============================================================
 
-import { INTERACTIVE_LIMITS, type InteractiveCarouselCard } from './meta-api';
+import {
+  INTERACTIVE_LIMITS,
+  type InteractiveCarouselCard,
+  type PaymentRequest,
+} from './meta-api';
 
 export interface InteractiveButton {
   /** Stable id echoed back in the webhook when tapped. */
@@ -80,9 +84,18 @@ export interface InteractiveCarouselPayload {
   cards: InteractiveCarouselCard[];
 }
 
+/** A payment the guest makes inside WhatsApp. Only the booking agent sends these. */
+export interface InteractivePaymentPayload {
+  kind: 'payment';
+  body: string;
+  payment: PaymentRequest;
+}
+
 /** Everything `messages.interactive_payload` can hold. */
 export type StoredInteractivePayload =
-  InteractiveMessagePayload | InteractiveCarouselPayload;
+  | InteractiveMessagePayload
+  | InteractiveCarouselPayload
+  | InteractivePaymentPayload;
 
 export type InteractiveValidation = { ok: true } | { ok: false; error: string };
 

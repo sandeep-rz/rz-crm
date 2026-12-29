@@ -1,6 +1,7 @@
 import { parseGeneration } from '../generate';
 import { generateWithTools, type AiToolRound } from '../providers/tools';
 import type { AiConfig, AiUsage, ChatMessage, GenerateResult } from '../types';
+import type { PaymentDesk } from './payments';
 import type { BookingPms } from './pms';
 import { changingPrompt, stablePrompt } from './prompt';
 import { BOOKING_TOOLS, runBookingTool } from './tools';
@@ -18,6 +19,8 @@ export async function runBookingAgent(args: {
   pms: BookingPms;
   messages: ChatMessage[];
   knowledge: string[];
+  /** Only in a real chat. Without it, guests pay on the website. */
+  desk?: PaymentDesk;
   generate?: typeof generateWithTools;
 }): Promise<GenerateResult> {
   const { config, messages, generate = generateWithTools } = args;
@@ -73,7 +76,7 @@ export async function runBookingAgent(args: {
     }
 
     const outcomes = await Promise.all(
-      step.calls.map((call) => runBookingTool(pms, messages, call))
+      step.calls.map((call) => runBookingTool(pms, messages, call, args.desk))
     );
     const final = outcomes.find((o) => 'reply' in o);
     if (final && 'reply' in final)
@@ -84,6 +87,7 @@ export async function runBookingAgent(args: {
             handoff: false,
             usage,
             ...(final.message ? { message: final.message } : {}),
+            ...(final.fallback ? { fallback: final.fallback } : {}),
           };
     const results = outcomes.map((o) => ('result' in o ? o.result : ''));
     sources.push(...results);

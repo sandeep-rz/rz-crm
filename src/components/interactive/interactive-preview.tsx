@@ -37,6 +37,18 @@ export function InteractivePreview({
   const bodyLabel = labels?.body ?? 'Message body…';
   const buttonLabel = labels?.button ?? 'Button';
   const menuLabel = labels?.menu ?? 'Menu';
+  if (payload.kind === 'payment')
+    return (
+      <InteractivePreview
+        className={className}
+        payload={{
+          kind: 'buttons',
+          body: payload.body,
+          // WhatsApp's own label on the guest's phone.
+          buttons: [{ id: 'pay', title: 'Review and pay' }],
+        }}
+      />
+    );
   if (payload.kind === 'carousel')
     return (
       <div className={cn('w-full max-w-[260px] space-y-2', className)}>

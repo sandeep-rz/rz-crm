@@ -2529,7 +2529,14 @@
       "providerOpenAiCompatible": "API compatible con OpenAI",
       "baseUrl": "URL base",
       "baseUrlHint": "URL base de la API compatible con OpenAI, por ejemplo https://api.groq.com/openai/v1. /chat/completions se añade automáticamente, salvo que incluyas esa ruta.",
-      "missingBaseUrl": "Introduce la URL base de la API compatible con OpenAI."
+      "missingBaseUrl": "Introduce la URL base de la API compatible con OpenAI.",
+      "whatsappPayments": "Pagos dentro de WhatsApp",
+      "whatsappPaymentsDesc": "Los huéspedes pueden pagar una reserva sin salir del chat. Elige la configuración de pago de WhatsApp vinculada a la misma cuenta de Razorpay que la propiedad. En los demás casos, el huésped paga en tu sitio web.",
+      "whatsappPaymentsWebsite": "Pagar en el sitio web",
+      "whatsappPaymentsInactive": "{name} (no activa en WhatsApp)",
+      "whatsappPaymentsUnreachable": "No se pudieron cargar las configuraciones de pago de WhatsApp. Inténtalo más tarde.",
+      "whatsappPaymentsSaved": "Configuración de pago guardada",
+      "whatsappPaymentsSaveFailed": "No se pudo guardar la configuración de pago"
     },
     "aiKnowledge": {
       "loadFailed": "Error al cargar la base de conocimiento",
@@ -3243,7 +3250,9 @@
         "savedIndexFailed": "Guardado, pero la indexación semántica falló ({message}). La búsqueda por palabras clave sigue funcionando; usa Reindexar para reintentar.",
         "savedNotIndexed": "Guardado, pero la indexación falló ({message}). El documento aún no aparece en las búsquedas; usa Reindexar para reintentar.",
         "savedKeywordOnly": "Guardado solo con búsqueda por palabras clave: no se pudo descifrar tu clave de embeddings (revisa ENCRYPTION_KEY y vuelve a ingresar la clave)."
-      }
+      },
+      "whatsappPaymentInvalid": "Elige una propiedad y una configuración de pago.",
+      "whatsappPaymentInactive": "Esta configuración de pago no está activa en WhatsApp."
     },
     "automations": {
       "copyName": "{name} (Copia)",

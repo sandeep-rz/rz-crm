@@ -219,6 +219,15 @@ export class PmsHttpClient {
       'not_available',
       'rooms_cannot_be_combined',
       'cannot_quote',
+      // Booking agent: reasons a payment cannot be opened.
+      'price_changed',
+      'payment_expired',
+      'too_many_attempts',
+      'booking_paused',
+      'cannot_pay',
+      'invalid_guest_name',
+      'invalid_guest_phone',
+      'invalid_guest_email',
     ];
     const providerCode =
       typeof data?.error?.code === 'string' &&

@@ -7,6 +7,7 @@ import {
   withButtons,
   type BookingTap,
 } from './cards';
+import type { PaymentDesk } from './payments';
 import type { BookingPms } from './pms';
 import { runBookingTool } from './tools';
 
@@ -14,7 +15,8 @@ import { runBookingTool } from './tools';
 export async function answerTap(
   pms: BookingPms,
   history: ChatMessage[],
-  tap: BookingTap
+  tap: BookingTap,
+  desk?: PaymentDesk
 ): Promise<GenerateResult> {
   const say = (text: string, message?: GenerateResult['message']) => ({
     text,
@@ -61,10 +63,13 @@ export async function answerTap(
     };
   }
 
-  const outcome = await runBookingTool(pms, history, {
+  const pay =
+    tap.action === 'advance' || tap.action === 'full' ? tap.action : null;
+  const call = {
     id: 'tap',
-    name: tap.action === 'book' ? 'send_booking_link' : 'show_quote',
+    name: pay || tap.action === 'book' ? 'send_booking_link' : 'show_quote',
     args: {
+      ...(pay ? { pay } : {}),
       check_in: tap.check_in,
       check_out: tap.check_out,
       rooms: [
@@ -78,7 +83,8 @@ export async function answerTap(
       ],
       ...(tap.offer ? { offer: tap.offer } : {}),
     },
-  });
+  };
+  const outcome = await runBookingTool(pms, history, call, desk);
   if ('result' in outcome)
     return say(
       `Sorry, *${room.name}* is no longer available like this. Shall I look for other rooms or dates?`
@@ -88,5 +94,6 @@ export async function answerTap(
     handoff: outcome.handoff ?? false,
     usage: null,
     ...(outcome.message ? { message: outcome.message } : {}),
+    ...(outcome.fallback ? { fallback: outcome.fallback } : {}),
   };
 }

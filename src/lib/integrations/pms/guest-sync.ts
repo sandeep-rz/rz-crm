@@ -6,7 +6,13 @@ import type {
   PmsIntegrationContext,
   PmsProvider,
   PmsGuestDelta,
+  PmsReservation,
 } from './provider';
+import {
+  normalizedEmail,
+  safeName,
+  shouldEnrichEmail,
+} from './reservation-sync';
 
 export interface GuestSyncContext {
   accountId: string;
@@ -24,10 +30,7 @@ export interface LinkedGuestReservation {
 }
 
 export type GuestSyncOutcome =
-  | 'updated'
-  | 'bootstrapped'
-  | 'unmapped'
-  | 'unresolved';
+  'updated' | 'bootstrapped' | 'unmapped' | 'unresolved';
 
 export interface GuestSyncResult {
   outcome: GuestSyncOutcome;
@@ -307,6 +310,41 @@ export async function syncPmsGuestContact(
   return syncGuestWithFields(input, store, linked, fields);
 }
 
+/**
+ * Link the guest of a booking to the contact that already has their phone number, for
+ * example someone who chatted before their first booking. The database allows only a single
+ * clear match, and only while the workspace has automatic matching on.
+ */
+export async function linkReservationGuest(
+  input: {
+    accountId: string;
+    integration: PmsIntegrationContext;
+    propertyId: string;
+    reservation: PmsReservation;
+  },
+  store: Pick<
+    GuestSyncStore,
+    'bootstrapGuestContact'
+  > = new SupabaseGuestSyncStore()
+): Promise<boolean> {
+  const { guest, externalPropertyId } = input.reservation;
+  if (!guest.externalId) return false;
+  const phone = parseInternationalPhone(guest.phone);
+  const email = normalizedEmail(guest.email);
+  const { outcome } = await store.bootstrapGuestContact({
+    accountId: input.accountId,
+    integration: input.integration,
+    propertyId: input.propertyId,
+    externalPropertyId,
+    externalGuestId: guest.externalId,
+    occurredAt: new Date().toISOString(),
+    name: safeName(guest.fullName),
+    email: shouldEnrichEmail(email) ? email : null,
+    phone: phone ? `+${phone}` : null,
+  });
+  return ['linked', 'bootstrapped', 'already_mapped'].includes(outcome);
+}
+
 export async function applyPmsGuestDelta(
   input: GuestSyncContext,
   guest: PmsGuestDelta,
@@ -392,10 +430,12 @@ export class SupabaseGuestSyncStore implements GuestSyncStore {
     );
     if (error) throw new PmsGuestSyncError('PMS guest bootstrap failed.');
     const row = data as Record<string, unknown> | null;
-    const outcome = typeof row?.outcome === 'string' ? row.outcome : 'no_reservations';
+    const outcome =
+      typeof row?.outcome === 'string' ? row.outcome : 'no_reservations';
     return {
       outcome: outcome as GuestBootstrapResult['outcome'],
-      contactId: typeof row?.contact_id === 'string' ? row.contact_id : undefined,
+      contactId:
+        typeof row?.contact_id === 'string' ? row.contact_id : undefined,
       reservationIds: Array.isArray(row?.reservation_ids)
         ? (row.reservation_ids as string[])
         : undefined,

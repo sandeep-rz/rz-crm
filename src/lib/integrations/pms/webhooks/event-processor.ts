@@ -17,6 +17,7 @@ import {
 import { canonicalReservationSource, isSupportedRzPmsEvent } from './envelope';
 import {
   PmsGuestSyncError,
+  linkReservationGuest,
   syncPmsGuestContact,
   type GuestSyncResult,
 } from '../guest-sync';
@@ -112,6 +113,7 @@ export interface PmsWebhookEventDependencies {
   scheduleAutomations?: typeof schedulePmsAutomationsAfterSync;
   completeCanonicalEvent?: typeof completeCanonicalPmsEvent;
   syncGuest?: typeof syncPmsGuestContact;
+  linkGuest?: typeof linkReservationGuest;
 }
 
 export interface PmsWebhookEventResult {
@@ -382,20 +384,32 @@ export async function processPmsWebhookEvent(
       if (canonicalParent && reservation.guestResolution !== 'resolved') {
         throw new PmsReservationSyncError('Canonical guest is unresolved.');
       }
-      const outcome = await (
-        dependencies.completeCanonicalEvent ?? completeCanonicalPmsEvent
-      )({
-        accountId: event.accountId,
-        reservationId: syncResult.reservationId,
-        webhookEventId: event.id,
-        eventType: event.eventType as
-          | 'reservation.confirmed'
-          | 'reservation.updated'
-          | 'reservation.cancelled',
-        canonicalParent: true,
-        sourceVersion: event.sourceVersion,
-        attemptCount: event.attemptCount,
-      });
+      const complete = () =>
+        (dependencies.completeCanonicalEvent ?? completeCanonicalPmsEvent)({
+          accountId: event.accountId,
+          reservationId: syncResult.reservationId,
+          webhookEventId: event.id,
+          eventType: event.eventType as
+            | 'reservation.confirmed'
+            | 'reservation.updated'
+            | 'reservation.cancelled',
+          canonicalParent: true,
+          sourceVersion: event.sourceVersion!,
+          attemptCount: event.attemptCount,
+        });
+      let outcome = await complete();
+      // The guest chatted before booking, so a contact with this phone already exists.
+      // Link it now, or the host's automations would wait for a later guest update.
+      if (
+        outcome === 'guest_unresolved' &&
+        (await (dependencies.linkGuest ?? linkReservationGuest)({
+          accountId: event.accountId,
+          integration: context.integration,
+          propertyId: context.property.id,
+          reservation,
+        }))
+      )
+        outcome = await complete();
       if (outcome === 'processed')
         return { eventId: event.id, status: 'processed' };
       if (outcome === 'superseded') {

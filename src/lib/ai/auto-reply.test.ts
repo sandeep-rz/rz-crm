@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { PAYMENT_BUBBLE_TEXT } from './booking-agent/payment-bubble';
 import type { AiConfig } from './types';
 
 // Shared, hoisted mock state so the module mocks can close over it.
@@ -17,6 +16,7 @@ const h = vi.hoisted(() => ({
   engineSendText: vi.fn(),
   loadAccountMetaCredentials: vi.fn(),
   sendTypingIndicator: vi.fn(),
+  begin: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     isNewChat: false,
@@ -26,15 +26,8 @@ const h = vi.hoisted(() => ({
       phone: '+919999999999',
     } as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
-    claim: true as boolean,
     updatePayload: null as Record<string, unknown> | null,
     updates: [] as { payload: Record<string, unknown>; isNull: string[] }[],
-    rpcCalls: [] as { name: string; args: unknown }[],
-    /** Newest first. */
-    latestInbound: [] as {
-      message_id: string;
-      content_text?: string | null;
-    }[],
   },
 }));
 
@@ -93,29 +86,6 @@ vi.mock('./admin-client', () => ({
         };
         return chain;
       }
-      if (table === 'messages') {
-        let skipped = '';
-        const chain = {
-          select: () => chain,
-          eq: () => chain,
-          // SQL: `<>` also drops rows without text.
-          neq: (_column: string, text: string) => {
-            skipped = text;
-            return chain;
-          },
-          order: () => chain,
-          limit: () =>
-            Promise.resolve({
-              data: h.state.latestInbound
-                .filter(
-                  (m) => m.content_text !== null && m.content_text !== skipped
-                )
-                .slice(0, 1),
-              error: null,
-            }),
-        };
-        return chain;
-      }
       // conversations
       return {
         select: () => ({
@@ -141,15 +111,11 @@ vi.mock('./admin-client', () => ({
         },
       };
     },
-    rpc: (name: string, args: unknown) => {
-      h.state.rpcCalls.push({ name, args });
-      return Promise.resolve({ data: h.state.claim, error: null });
-    },
   }),
 }));
 
 import { MetaApiError } from '@/lib/whatsapp/meta-api';
-import { dispatchInboundToAiReply } from './auto-reply';
+import { answerGuest } from './auto-reply';
 
 const ARGS = {
   accountId: 'acct-1',
@@ -158,6 +124,9 @@ const ARGS = {
   configOwnerUserId: 'user-1',
   inboundMessageId: 'wamid.inbound-1',
 };
+
+const dispatchInboundToAiReply = (args: Parameters<typeof answerGuest>[0]) =>
+  answerGuest(args, h.begin);
 
 function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
   return {
@@ -188,11 +157,9 @@ beforeEach(() => {
   };
   h.state.isNewChat = false;
   h.state.autoResponders = [];
-  h.state.claim = true;
+  h.begin.mockReset().mockResolvedValue('send');
   h.state.updatePayload = null;
   h.state.updates = [];
-  h.state.rpcCalls = [];
-  h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }];
   h.loadAiConfig.mockResolvedValue(aiConfig());
   h.buildConversationContext.mockResolvedValue([
     { role: 'user', content: 'hi' },
@@ -217,12 +184,7 @@ beforeEach(() => {
 describe('dispatchInboundToAiReply — eligibility gates', () => {
   it('claims a slot and sends on the happy path', async () => {
     await dispatchInboundToAiReply(ARGS);
-    expect(h.state.rpcCalls).toEqual([
-      {
-        name: 'claim_ai_reply_slot',
-        args: { conversation_id: 'conv-1', max_replies: 3 },
-      },
-    ]);
+    expect(h.begin).toHaveBeenCalledExactlyOnceWith(3);
     expect(h.engineSendText).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' })
     );
@@ -245,43 +207,36 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.sendTypingIndicator).not.toHaveBeenCalled();
   });
 
-  it('does not send when the atomic slot claim loses the race', async () => {
-    h.state.claim = false;
-    await dispatchInboundToAiReply(ARGS);
-    // It still attempts the claim, but the send is skipped.
-    expect(h.state.rpcCalls).toHaveLength(1);
-    expect(h.engineSendText).not.toHaveBeenCalled();
+  it.each(['newer', 'stopped', 'cap'])(
+    'does not send when the last check says %s',
+    async (answer) => {
+      h.begin.mockResolvedValue(answer);
+      expect(await dispatchInboundToAiReply(ARGS)).toBe(
+        answer === 'cap' ? 'cap' : 'done'
+      );
+      expect(h.generateReply).toHaveBeenCalledTimes(1);
+      expect(h.engineSendText).not.toHaveBeenCalled();
+    }
+  );
+
+  it('lets the queue retry when the AI or the send fails', async () => {
+    h.generateReply.mockRejectedValueOnce(new Error('AI down'));
+    await expect(dispatchInboundToAiReply(ARGS)).rejects.toThrow('AI down');
+    expect(h.begin).not.toHaveBeenCalled();
+    h.engineSendText.mockRejectedValueOnce(new Error('no answer'));
+    await expect(dispatchInboundToAiReply(ARGS)).rejects.toThrow('no answer');
   });
 
-  it('skips when the slot claim is refused after a human takeover', async () => {
-    h.state.claim = false;
+  it('ends the chat with the message to answer', async () => {
+    h.buildConversationContext.mockResolvedValue([
+      { role: 'user', content: 'Is breakfast included?' },
+      { role: 'assistant', content: 'Your quote' },
+    ]);
     await dispatchInboundToAiReply(ARGS);
-    expect(h.generateReply).toHaveBeenCalledTimes(1);
-    expect(h.state.rpcCalls).toHaveLength(1);
-    expect(h.engineSendText).not.toHaveBeenCalled();
-  });
-
-  it('still answers when only the payment bubble or a photo came after', async () => {
-    h.state.latestInbound = [
-      { message_id: 'wamid.photo', content_text: null },
-      { message_id: 'wamid.paid', content_text: PAYMENT_BUBBLE_TEXT },
-      { message_id: 'wamid.inbound-1', content_text: 'Is breakfast included?' },
-    ];
-    await dispatchInboundToAiReply(ARGS);
-    expect(h.engineSendText).toHaveBeenCalledOnce();
-  });
-
-  it('leaves the reply to the newer run when another inbound arrived', async () => {
-    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }];
-    await dispatchInboundToAiReply(ARGS);
-    expect(h.state.rpcCalls).toHaveLength(0);
-    expect(h.engineSendText).not.toHaveBeenCalled();
-  });
-
-  it('replies when the triggering inbound is still the latest', async () => {
-    h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }];
-    await dispatchInboundToAiReply(ARGS);
-    expect(h.engineSendText).toHaveBeenCalledTimes(1);
+    expect(h.generateReply.mock.calls[0][0].messages.at(-1)).toEqual({
+      role: 'user',
+      content: 'Is breakfast included?',
+    });
   });
 
   it('skips when AI is off / not configured', async () => {
@@ -324,7 +279,7 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
       ai_autoreply_disabled: false,
       ai_reply_count: 3,
     };
-    await dispatchInboundToAiReply(ARGS);
+    expect(await dispatchInboundToAiReply(ARGS)).toBe('cap');
     expect(h.engineSendText).not.toHaveBeenCalled();
   });
 
@@ -407,7 +362,7 @@ describe('dispatchInboundToAiReply — handoff', () => {
     h.generateReply.mockResolvedValue({ text: '', handoff: true });
     await dispatchInboundToAiReply(ARGS);
     expect(h.engineSendText).not.toHaveBeenCalled();
-    expect(h.state.rpcCalls).toHaveLength(0);
+    expect(h.begin).not.toHaveBeenCalled();
     expect(h.state.updatePayload).toMatchObject({
       ai_autoreply_disabled: true,
     });
@@ -555,7 +510,9 @@ describe('dispatchInboundToAiReply — booking cards and taps', () => {
   it('does not send twice when the cards may have been delivered', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     h.engineSendBookingMessage.mockRejectedValue(new Error('insert failed'));
-    await dispatchInboundToAiReply(ARGS);
+    await expect(dispatchInboundToAiReply(ARGS)).rejects.toThrow(
+      'insert failed'
+    );
     expect(h.engineSendText).not.toHaveBeenCalled();
     error.mockRestore();
   });
@@ -570,12 +527,11 @@ describe('dispatchInboundToAiReply — booking cards and taps', () => {
       handoff: false,
     });
     // The guest wrote again before it was sent.
-    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }];
+    h.begin.mockResolvedValueOnce('newer');
     await dispatchInboundToAiReply(ARGS);
     expect(h.closeUnpaid).toHaveBeenCalledTimes(1);
     expect(h.engineSendBookingMessage).not.toHaveBeenCalled();
     // WhatsApp refused it: the guest gets the website link.
-    h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }];
     h.engineSendBookingMessage.mockRejectedValue(
       new MetaApiError('refused', { httpStatus: 400 })
     );
@@ -595,7 +551,6 @@ describe('dispatchInboundToAiReply — booking cards and taps', () => {
     h.state.conv = { ...h.state.conv, ai_reply_count: 3 };
     await dispatchInboundToAiReply({ ...ARGS, interactiveReplyId: TAP });
     expect(h.runBookingAgent).not.toHaveBeenCalled();
-    expect(h.state.rpcCalls).toHaveLength(0);
     expect(h.engineSendText).toHaveBeenCalledWith(
       expect.objectContaining({ text: 'Your quote' })
     );
@@ -626,7 +581,7 @@ describe('dispatchInboundToAiReply — quiet and fresh chats', () => {
     await dispatchInboundToAiReply(ARGS);
     expect(h.runBookingAgent).not.toHaveBeenCalled();
     expect(h.sendTypingIndicator).not.toHaveBeenCalled();
-    expect(h.state.rpcCalls).toHaveLength(0);
+    expect(h.begin).not.toHaveBeenCalled();
   });
 
   it('gives a returning guest a new reply budget', async () => {

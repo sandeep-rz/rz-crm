@@ -149,6 +149,7 @@ const safeFailureReasons = new Set([
   'inbox_write_failed',
   'inbound_intent_lookup_failed',
   'inbound_intent_write_failed',
+  'ai_reply_queue_failed',
   'stage_claim_failed',
   'external_stage_outcome_unknown',
   'stage_result_unconfirmed',

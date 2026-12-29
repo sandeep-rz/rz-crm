@@ -1,18 +1,23 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendWebPushToAccount } from '@/lib/push/send';
 
-const TITLE = 'Guest payment needs your attention';
+const TITLES = {
+  payment_attention: 'Guest payment needs your attention',
+  guest_waiting: 'A guest is waiting for you',
+};
 
-/** Tells the owners and admins about a guest's payment. Never throws. */
+/** Tells the owners and admins about a chat that needs them. Never throws. */
 export async function alertHost(
   db: SupabaseClient,
   alert: {
+    kind: keyof typeof TITLES;
     accountId: string;
     conversationId: string;
     contactId: string;
     body: string;
   }
 ): Promise<void> {
+  const title = TITLES[alert.kind];
   const inApp = async () => {
     const { data, error } = await db
       .from('account_members')
@@ -25,10 +30,10 @@ export async function alertHost(
       data.map(({ user_id }) => ({
         account_id: alert.accountId,
         user_id,
-        type: 'payment_attention',
+        type: alert.kind,
         conversation_id: alert.conversationId,
         contact_id: alert.contactId,
-        title: TITLE,
+        title,
         body: alert.body,
       }))
     );
@@ -37,14 +42,14 @@ export async function alertHost(
   const results = await Promise.allSettled([
     inApp(),
     sendWebPushToAccount(alert.accountId, {
-      title: TITLE,
+      title,
       body: alert.body,
       conversationId: alert.conversationId,
       // Its own tag, so a new guest message does not replace it.
-      tag: `payment:${alert.conversationId}`,
+      tag: `${alert.kind}:${alert.conversationId}`,
     }),
   ]);
   for (const result of results)
     if (result.status === 'rejected')
-      console.error('[booking payment] host alert failed:', result.reason);
+      console.error('[host alert] failed:', result.reason);
 }

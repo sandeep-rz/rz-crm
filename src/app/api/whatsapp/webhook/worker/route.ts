@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { runWhatsAppWorker } from '@/lib/whatsapp/webhook-runtime';
+import { runDueReplies } from '@/lib/ai/reply-queue';
 import { checkDuePayments } from '@/lib/ai/booking-agent/payments';
 import { checkDueBookingLinks } from '@/lib/ai/booking-agent/website-bookings';
 import { cleanupDeletedConversationUploads } from '@/lib/inbox/delete-conversation';
@@ -34,7 +35,12 @@ export async function POST(request: Request) {
     } catch {
       console.warn('[whatsapp] website booking checks deferred');
     }
-    const result = await runWhatsAppWorker(db);
+    const [result] = await Promise.all([
+      runWhatsAppWorker(db),
+      runDueReplies(db, { until: deadline, waitMs: 10_000 }).catch(() =>
+        console.warn('[whatsapp] ai replies deferred')
+      ),
+    ]);
     try {
       await cleanupDeletedConversationUploads(
         db,

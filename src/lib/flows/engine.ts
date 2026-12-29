@@ -533,6 +533,7 @@ async function executeHandoff(
     status: 'pending',
     // A person takes over, so the AI must not answer the next message.
     ai_autoreply_disabled: true,
+    ai_quiet_since: null,
     ai_handoff_summary: cfg.note ?? null,
     updated_at: new Date().toISOString(),
   };

@@ -1,5 +1,6 @@
 import { NextResponse, after } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { runDueReplies } from '@/lib/ai/reply-queue';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
 import {
   identifyMetaWebhookSigner,
@@ -144,10 +145,27 @@ export async function POST(request: Request) {
       { status: 503 }
     );
   }
-  after(() =>
-    runWhatsAppWorker(supabaseAdmin()).catch(() =>
+  after(async () => {
+    const started = Date.now();
+    await runWhatsAppWorker(supabaseAdmin()).catch(() =>
       console.error('[whatsapp] durable worker deferred')
-    )
-  );
+    );
+    // Stays for the few seconds a guest gets to finish writing. Longer waits are for cron.
+    if (hasGuestMessage(body))
+      await runDueReplies(supabaseAdmin(), {
+        until: started + 60_000,
+        waitMs: 20_000,
+      }).catch(() => console.error('[whatsapp] ai replies deferred'));
+  });
   return NextResponse.json({ status: 'received' }, { status: 200 });
+}
+
+/** Status updates need no reply, so they do not keep the server waiting. */
+function hasGuestMessage(body: unknown): boolean {
+  const { entry } = body as {
+    entry?: { changes?: { value?: { messages?: unknown[] } }[] }[];
+  };
+  return !!entry?.some((e) =>
+    e?.changes?.some((change) => !!change?.value?.messages?.length)
+  );
 }

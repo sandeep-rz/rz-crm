@@ -8,7 +8,14 @@ import {
   useNotificationQuery,
 } from '@/hooks/use-notification-query';
 import type { Notification } from '@/types';
-import { Bell, CheckCheck, IndianRupee, Loader2, UserPlus } from 'lucide-react';
+import {
+  Bell,
+  CheckCheck,
+  IndianRupee,
+  Loader2,
+  MessageCircleWarning,
+  UserPlus,
+} from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -19,6 +26,7 @@ import { useTranslations } from 'next-intl';
 const TYPE_ICON: Record<Notification['type'], typeof Bell> = {
   conversation_assigned: UserPlus,
   payment_attention: IndianRupee,
+  guest_waiting: MessageCircleWarning,
 };
 
 export default function NotificationsPage() {

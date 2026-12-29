@@ -513,7 +513,11 @@ async function callHost(db: SupabaseClient, row: PaymentRow, note: string) {
   if (chat?.ai_handoff_summary === summary) return;
   const { error } = await db
     .from('conversations')
-    .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
+    .update({
+      ai_autoreply_disabled: true,
+      ai_quiet_since: null,
+      ai_handoff_summary: summary,
+    })
     .eq('id', row.conversation_id)
     .eq('account_id', row.account_id);
   if (error) console.error('[booking payment] host was not told:', error);
@@ -525,6 +529,7 @@ async function callHost(db: SupabaseClient, row: PaymentRow, note: string) {
       .eq('account_id', row.account_id)
       .is('assigned_agent_id', null);
   await alertHost(db, {
+    kind: 'payment_attention',
     accountId: row.account_id,
     conversationId: row.conversation_id,
     contactId: row.contact_id,

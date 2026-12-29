@@ -28,7 +28,7 @@ import {
   handlePaymentStatus,
   type PaymentStatus,
 } from '@/lib/ai/booking-agent/payments';
-import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
+import { queueAiReply } from '@/lib/ai/reply-queue';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 import { notifyInboundMessagePush } from '@/lib/push/notify-inbound-message';
 import type { NotifiableMessage } from '@/lib/notifications/message-notify';
@@ -1059,26 +1059,25 @@ async function processMessage(
 
   // AI auto-reply. Runs only for plain-text inbound the deterministic
   // flow runner did NOT consume (flows win over the LLM), and only when
-  // the account has enabled it. Awaited inside `after()` (same reason as
-  // the webhook dispatch below); `dispatchInboundToAiReply` owns its
-  // eligibility gates + try/catch and never throws.
+  // the account has enabled it. It is only queued here: the reply queue
+  // waits for the guest to finish writing, answers once and retries.
   // Of the button taps, only the booking agent's own buttons are answered there.
   if (
     !flowConsumed &&
     (!interactiveReplyId || readTap(interactiveReplyId)) &&
     inboundText.trim()
   ) {
-    await deliveryStage(supabaseAdmin(), receipt, 'ai', () =>
-      dispatchInboundToAiReply({
+    await queueAiReply(
+      supabaseAdmin(),
+      {
         accountId,
         conversationId: conversation.id,
         contactId: contactRecord.id,
         configOwnerUserId,
-        // Lets the bot show "typing…" (and mark the message read) while
-        // the reply is generated.
         inboundMessageId: message.id,
         ...(interactiveReplyId ? { interactiveReplyId } : {}),
-      })
+      },
+      receipt
     );
   }
 

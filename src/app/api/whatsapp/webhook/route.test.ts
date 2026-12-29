@@ -8,7 +8,8 @@ import { processWebhook } from '@/lib/whatsapp/webhook-processor';
 const h = vi.hoisted(() => ({
   runAutomationsForTrigger: vi.fn(),
   dispatchInboundToFlows: vi.fn(),
-  dispatchInboundToAiReply: vi.fn(),
+  queueAiReply: vi.fn(),
+  runDueReplies: vi.fn(async () => {}),
   dispatchWebhookEvent: vi.fn(),
   notifyInboundMessagePush: vi.fn(),
   expectsPaymentBubble: vi.fn(async () => false),
@@ -347,8 +348,9 @@ vi.mock('@/lib/automations/engine', () => ({
 vi.mock('@/lib/flows/engine', () => ({
   dispatchInboundToFlows: h.dispatchInboundToFlows,
 }));
-vi.mock('@/lib/ai/auto-reply', () => ({
-  dispatchInboundToAiReply: h.dispatchInboundToAiReply,
+vi.mock('@/lib/ai/reply-queue', () => ({
+  queueAiReply: h.queueAiReply,
+  runDueReplies: h.runDueReplies,
 }));
 vi.mock('@/lib/webhooks/deliver', () => ({
   dispatchWebhookEvent: h.dispatchWebhookEvent,
@@ -491,7 +493,7 @@ beforeEach(() => {
     contentType: 'image/jpeg',
   });
   h.dispatchInboundToFlows.mockResolvedValue({ consumed: false });
-  h.dispatchInboundToAiReply.mockResolvedValue(undefined);
+  h.queueAiReply.mockResolvedValue(undefined);
   h.dispatchWebhookEvent.mockResolvedValue(undefined);
   h.notifyInboundMessagePush.mockResolvedValue(undefined);
   h.runAutomationsForTrigger.mockImplementation(() => {
@@ -542,7 +544,7 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     ).toHaveLength(0);
     expect(h.dispatchInboundToFlows).not.toHaveBeenCalled();
     expect(h.runAutomationsForTrigger).not.toHaveBeenCalled();
-    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled();
+    expect(h.queueAiReply).not.toHaveBeenCalled();
     expect(h.dispatchWebhookEvent).not.toHaveBeenCalled();
     expect(h.notifyInboundMessagePush).not.toHaveBeenCalled();
   });
@@ -631,7 +633,7 @@ describe('inbound webhook: template quick-reply buttons (#478)', () => {
     expect(triggers).toContain('interactive_reply');
     // The AI auto-reply must stay out of it — a button tap is not a
     // free-text question.
-    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled();
+    expect(h.queueAiReply).not.toHaveBeenCalled();
   });
 
   it('falls back to the label when the template button carries no payload', async () => {
@@ -1416,13 +1418,13 @@ describe('the unreadable bubble WhatsApp adds when a guest pays', () => {
       error_code: 131051,
     });
     expect(h.dispatchInboundToFlows).not.toHaveBeenCalled();
-    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled();
+    expect(h.queueAiReply).not.toHaveBeenCalled();
     expect(contentTriggers()).toEqual([]);
   });
 
   it('is still answered when no payment was requested', async () => {
     await runWebhook(bubble);
-    expect(h.dispatchInboundToAiReply).toHaveBeenCalledOnce();
+    expect(h.queueAiReply).toHaveBeenCalledOnce();
   });
 
   it('never hides what a guest typed during a payment', async () => {
@@ -1435,6 +1437,6 @@ describe('the unreadable bubble WhatsApp adds when a guest pays', () => {
       text: { body: 'Is breakfast included?' },
     });
     expect(h.expectsPaymentBubble).not.toHaveBeenCalled();
-    expect(h.dispatchInboundToAiReply).toHaveBeenCalledOnce();
+    expect(h.queueAiReply).toHaveBeenCalledOnce();
   });
 });

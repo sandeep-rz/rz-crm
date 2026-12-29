@@ -1,6 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { POST } from './route';
-const h = vi.hoisted(() => ({ run: vi.fn(), cleanup: vi.fn() }));
+const h = vi.hoisted(() => ({
+  run: vi.fn(),
+  cleanup: vi.fn(),
+  replies: vi.fn(),
+}));
+vi.mock('@/lib/ai/reply-queue', () => ({ runDueReplies: h.replies }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({}) }));
 vi.mock('@/lib/whatsapp/webhook-runtime', () => ({ runWhatsAppWorker: h.run }));
 vi.mock('@/lib/inbox/delete-conversation', () => ({
@@ -15,6 +20,7 @@ const request = (value?: string) =>
 beforeEach(() => {
   vi.stubEnv('WHATSAPP_WORKER_TOKEN', token);
   h.cleanup.mockReset().mockResolvedValue(undefined);
+  h.replies.mockReset().mockResolvedValue(undefined);
   h.run.mockReset().mockResolvedValue({ processed: 2, failed: 0 });
 });
 it('fails closed when worker authentication is missing or misconfigured', async () => {
@@ -41,4 +47,11 @@ it('retries attachment cleanup without failing completed delivery work', async (
   h.cleanup.mockRejectedValue(new Error('storage down'));
   expect((await POST(request(token))).status).toBe(200);
   expect(h.cleanup).toHaveBeenCalledOnce();
+});
+
+it('answers waiting guests, and a failure there does not stop other work', async () => {
+  h.replies.mockRejectedValue(new Error('ai down'));
+  expect((await POST(request(token))).status).toBe(200);
+  expect(h.replies).toHaveBeenCalledOnce();
+  expect(h.run).toHaveBeenCalledOnce();
 });

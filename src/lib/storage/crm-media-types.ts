@@ -92,7 +92,5 @@ export function accountPathFromCrmObjectKey(
 export function allowedMimeTypesForBucket(
   bucketType: CrmMediaBucketType
 ): readonly string[] {
-  return bucketType === 'crm-chat'
-    ? CRM_CHAT_MIME_TYPES
-    : CRM_FLOW_MIME_TYPES;
+  return bucketType === 'crm-chat' ? CRM_CHAT_MIME_TYPES : CRM_FLOW_MIME_TYPES;
 }

@@ -101,9 +101,9 @@ describe('PMS guest.updated contact sync', () => {
       externalId: 'room-1',
       sourceType: 'pms_bookings',
     });
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
-      { outcome: 'unmapped' }
-    );
+    await expect(
+      syncPmsGuestContact(ctx, h.provider, h.store)
+    ).resolves.toMatchObject({ outcome: 'unmapped' });
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).not.toHaveBeenCalled();
   });
@@ -125,9 +125,9 @@ describe('PMS guest.updated contact sync', () => {
       phone: null,
       clearedFields: [],
     }));
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
-      { outcome: 'updated' }
-    );
+    await expect(
+      syncPmsGuestContact(ctx, h.provider, h.store)
+    ).resolves.toMatchObject({ outcome: 'updated' });
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalledWith(
       expect.objectContaining({ phone: null })
@@ -172,9 +172,9 @@ describe('PMS guest.updated contact sync', () => {
       externalId: 'reservation-1',
       sourceType: 'bookings',
     });
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
-      { outcome: 'updated' }
-    );
+    await expect(
+      syncPmsGuestContact(ctx, h.provider, h.store)
+    ).resolves.toMatchObject({ outcome: 'updated' });
     expect(h.getCanonicalReservation).toHaveBeenCalledWith({
       integration: ctx.integration,
       externalPropertyId: ctx.externalPropertyId,
@@ -218,9 +218,9 @@ describe('PMS guest.updated contact sync', () => {
       phone: null,
       clearedFields: [],
     }));
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
-      { outcome: 'unmapped' }
-    );
+    await expect(
+      syncPmsGuestContact(ctx, h.provider, h.store)
+    ).resolves.toMatchObject({ outcome: 'unmapped' });
     expect(h.getCanonicalReservation).not.toHaveBeenCalled();
     expect(h.bootstrapGuestContact).not.toHaveBeenCalled();
     expect(h.updateMappedContact).not.toHaveBeenCalled();
@@ -246,9 +246,12 @@ describe('PMS guest.updated contact sync', () => {
       clearedFields: [],
       updatedAt: ctx.occurredAt,
     }));
-    await expect(syncPmsGuestContact(ctx, h.provider, h.store)).resolves.toMatchObject(
-      { outcome: 'bootstrapped', reservationIds: ['res-1'] }
-    );
+    await expect(
+      syncPmsGuestContact(ctx, h.provider, h.store)
+    ).resolves.toMatchObject({
+      outcome: 'bootstrapped',
+      reservationIds: ['res-1'],
+    });
     expect(h.bootstrapGuestContact).toHaveBeenCalled();
     expect(h.updateMappedContact).toHaveBeenCalled();
   });

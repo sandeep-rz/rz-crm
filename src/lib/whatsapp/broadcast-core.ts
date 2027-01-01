@@ -430,7 +430,10 @@ export async function deliverBroadcast(
       }
     }
     try {
-      if (!(await claimBroadcastRecipient(db, identity, recipient.confirmedRetry))) continue;
+      if (
+        !(await claimBroadcastRecipient(db, identity, recipient.confirmedRetry))
+      )
+        continue;
     } catch {
       console.error('[broadcast] Recipient claim unavailable.', {
         recipientId: recipient.recipientRowId,
@@ -568,4 +571,3 @@ export async function finalizeBroadcastStatus(
     })
     .eq('id', broadcastId);
 }
-

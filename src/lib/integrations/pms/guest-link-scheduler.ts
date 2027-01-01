@@ -24,7 +24,10 @@ async function latestConfirmationWebhookEvent(
   db: SupabaseClient
 ): Promise<string | null> {
   let resourceId = input.externalReservationId;
-  if (input.sourceType === 'reservations' && !resourceId.startsWith('rz-parent:')) {
+  if (
+    input.sourceType === 'reservations' &&
+    !resourceId.startsWith('rz-parent:')
+  ) {
     resourceId = `rz-parent:${resourceId}`;
   }
   const { data, error } = await db
@@ -38,7 +41,8 @@ async function latestConfirmationWebhookEvent(
     .order('occurred_at', { ascending: false, nullsFirst: false })
     .limit(1)
     .maybeSingle();
-  if (error) throw new PmsGuestLinkScheduleError('Confirmation event lookup failed.');
+  if (error)
+    throw new PmsGuestLinkScheduleError('Confirmation event lookup failed.');
   return (data?.id as string | undefined) ?? null;
 }
 
@@ -103,5 +107,7 @@ export async function schedulePmsAutomationsAfterGuestResolved(
     }
   }
 
-  await db.rpc('wake_pms_contact_continuations', { p_now: new Date().toISOString() });
+  await db.rpc('wake_pms_contact_continuations', {
+    p_now: new Date().toISOString(),
+  });
 }

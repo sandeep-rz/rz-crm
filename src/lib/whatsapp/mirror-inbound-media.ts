@@ -222,10 +222,7 @@ export async function mirrorInboundMedia(
     // that makes a redelivery idempotent rather than duplicative.
     const path = buildMediaPath(accountId, objectName, null, MIRROR_FOLDER);
 
-    if (
-      isCrmS3Configured() &&
-      isInboundMirrorKey({ accountId, key: path })
-    ) {
+    if (isCrmS3Configured() && isInboundMirrorKey({ accountId, key: path })) {
       try {
         await putCrmObject({
           bucketType: 'crm-chat',

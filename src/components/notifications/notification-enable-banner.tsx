@@ -23,12 +23,7 @@ import {
   writeNotifyBannerDismissed,
 } from '@/lib/notifications/enable-banner';
 
-type BannerState =
-  | 'checking'
-  | 'hidden'
-  | 'prompt'
-  | 'denied'
-  | 'needsInstall';
+type BannerState = 'checking' | 'hidden' | 'prompt' | 'denied' | 'needsInstall';
 
 export function NotificationEnableBanner() {
   const t = useTranslations('Dashboard.notifyBanner');

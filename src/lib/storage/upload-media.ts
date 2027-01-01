@@ -177,8 +177,7 @@ export async function deleteAccountMedia(
   if (isClientCrmS3MediaEnabled()) {
     const cdn = getPublicCrmMediaCdnBase();
     const fileUrl =
-      publicUrl?.trim() ||
-      (cdn ? `${cdn}/${path.replace(/^\//, '')}` : '');
+      publicUrl?.trim() || (cdn ? `${cdn}/${path.replace(/^\//, '')}` : '');
     if (!fileUrl) {
       throw new Error('Could not resolve media URL for delete.');
     }

@@ -35,7 +35,8 @@ export function broadcastRetryEligibility(
     recipient.delivered_at ||
     recipient.read_at ||
     recipient.replied_at
-  ) return 'review';
+  )
+    return 'review';
   if (!recipient.whatsapp_message_id) return 'eligible';
   const code = recipient.error_message?.match(/^\[(\d+)\]/)?.[1];
   if (code === '131026') return 'verify_contact';
@@ -66,7 +67,8 @@ export function confirmedBroadcastRetry(
     !recipient.error_message ||
     !recipient.delivery_failed_at ||
     broadcastRetryEligibility(recipient, now) !== 'eligible'
-  ) return undefined;
+  )
+    return undefined;
   return {
     messageId: recipient.whatsapp_message_id,
     error: recipient.error_message,

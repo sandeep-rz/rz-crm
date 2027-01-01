@@ -5,10 +5,7 @@ import {
   isCrmMediaCdnUrl,
   normalizeCdnBase,
 } from '@/lib/storage/crm-media-cdn';
-import {
-  deleteCrmObjectByKey,
-  isCrmS3Configured,
-} from '@/lib/storage/crm-s3';
+import { deleteCrmObjectByKey, isCrmS3Configured } from '@/lib/storage/crm-s3';
 
 function validateAccountScopedPath(
   path: string,

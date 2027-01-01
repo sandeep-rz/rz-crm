@@ -131,12 +131,7 @@ async function api(body: object) {
 }
 
 export type EmbeddedSignupPhase =
-  | 'idle'
-  | 'preparing'
-  | 'ready'
-  | 'signup'
-  | 'unconfirmed'
-  | 'saving';
+  'idle' | 'preparing' | 'ready' | 'signup' | 'unconfirmed' | 'saving';
 
 export function WhatsAppEmbeddedSignup({
   reconnectId,
@@ -486,7 +481,9 @@ export function WhatsAppEmbeddedSignup({
         className={cn(
           'space-y-5',
           wizard ? 'p-6 sm:p-8' : 'space-y-5 p-6 sm:p-8',
-          prominent && !wizard && 'flex flex-col items-center py-8 text-center sm:py-10'
+          prominent &&
+            !wizard &&
+            'flex flex-col items-center py-8 text-center sm:py-10'
         )}
       >
         {!wizard && (

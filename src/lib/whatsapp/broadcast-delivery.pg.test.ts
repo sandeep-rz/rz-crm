@@ -27,7 +27,8 @@ const sql = async (query: string) =>
       query,
     ])
   ).stdout.trim();
-const quote = (value: unknown) => value === null ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`;
+const quote = (value: unknown) =>
+  value === null ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`;
 const identity = { broadcastId: 'b', recipientId: 'r', contactId: 'c' };
 
 // Execute the helper's actual conditional UPDATE against PostgreSQL, with two
@@ -95,7 +96,9 @@ describe.skipIf(process.env.RZ_CRM_BROADCAST_PG_TEST !== '1')(
       await sql(
         "CREATE TABLE IF NOT EXISTS public.audit_broadcast_recipients(id text PRIMARY KEY, broadcast_id text, contact_id text, status text CHECK(status IN ('pending','sent','delivered','read','replied','failed')), whatsapp_message_id text, error_message text);"
       );
-      await sql("ALTER TABLE public.audit_broadcast_recipients ADD COLUMN IF NOT EXISTS delivery_failed_at timestamptz, ADD COLUMN IF NOT EXISTS retry_previous_message_id text, ADD COLUMN IF NOT EXISTS retry_previous_error text, ADD COLUMN IF NOT EXISTS retry_previous_failed_at timestamptz, ADD COLUMN IF NOT EXISTS delivered_at timestamptz, ADD COLUMN IF NOT EXISTS read_at timestamptz, ADD COLUMN IF NOT EXISTS replied_at timestamptz;");
+      await sql(
+        'ALTER TABLE public.audit_broadcast_recipients ADD COLUMN IF NOT EXISTS delivery_failed_at timestamptz, ADD COLUMN IF NOT EXISTS retry_previous_message_id text, ADD COLUMN IF NOT EXISTS retry_previous_error text, ADD COLUMN IF NOT EXISTS retry_previous_failed_at timestamptz, ADD COLUMN IF NOT EXISTS delivered_at timestamptz, ADD COLUMN IF NOT EXISTS read_at timestamptz, ADD COLUMN IF NOT EXISTS replied_at timestamptz;'
+      );
     });
     beforeEach(async () => {
       await sql(
@@ -135,13 +138,27 @@ describe.skipIf(process.env.RZ_CRM_BROADCAST_PG_TEST !== '1')(
         error: '[131049] Marketing delivery limit',
         failedAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
       };
-      await sql(`UPDATE public.audit_broadcast_recipients SET status='failed', whatsapp_message_id=${quote(retry.messageId)}, error_message=${quote(retry.error)}, delivery_failed_at=${quote(retry.failedAt)};`);
-      expect((await Promise.all([
-        claimBroadcastRecipient(db, identity, retry),
-        claimBroadcastRecipient(db, identity, retry),
-      ])).sort()).toEqual([false, true]);
-      expect(await sql("SELECT retry_previous_message_id FROM public.audit_broadcast_recipients;")).toBe(retry.messageId);
-      expect(await sql("SELECT error_message FROM public.audit_broadcast_recipients;")).toBe(BROADCAST_DELIVERY_UNCONFIRMED);
+      await sql(
+        `UPDATE public.audit_broadcast_recipients SET status='failed', whatsapp_message_id=${quote(retry.messageId)}, error_message=${quote(retry.error)}, delivery_failed_at=${quote(retry.failedAt)};`
+      );
+      expect(
+        (
+          await Promise.all([
+            claimBroadcastRecipient(db, identity, retry),
+            claimBroadcastRecipient(db, identity, retry),
+          ])
+        ).sort()
+      ).toEqual([false, true]);
+      expect(
+        await sql(
+          'SELECT retry_previous_message_id FROM public.audit_broadcast_recipients;'
+        )
+      ).toBe(retry.messageId);
+      expect(
+        await sql(
+          'SELECT error_message FROM public.audit_broadcast_recipients;'
+        )
+      ).toBe(BROADCAST_DELIVERY_UNCONFIRMED);
       expect(await claimBroadcastRecipient(db, identity)).toBe(false);
     });
     it('cannot claim another broadcast or contact', async () => {
@@ -157,4 +174,3 @@ describe.skipIf(process.env.RZ_CRM_BROADCAST_PG_TEST !== '1')(
     });
   }
 );
-

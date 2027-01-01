@@ -347,11 +347,22 @@ export default function BroadcastDetailPage() {
 
   const pendingCount = recipients.filter((r) => r.status === 'pending').length;
   const failedRecipients = recipients.filter((r) => r.status === 'failed');
-  const retryCounts = { eligible: 0, cooldown: 0, verify_contact: 0, meta_restricted: 0, review: 0, not_failed: 0 };
+  const retryCounts = {
+    eligible: 0,
+    cooldown: 0,
+    verify_contact: 0,
+    meta_restricted: 0,
+    review: 0,
+    not_failed: 0,
+  };
   for (const recipient of failedRecipients) {
     const eligibility = broadcastRetryEligibility(recipient, retryNow);
-    const validPhone = isValidE164(sanitizePhoneForMeta(recipient.contact?.phone ?? ''));
-    retryCounts[eligibility === 'eligible' && !validPhone ? 'verify_contact' : eligibility]++;
+    const validPhone = isValidE164(
+      sanitizePhoneForMeta(recipient.contact?.phone ?? '')
+    );
+    retryCounts[
+      eligibility === 'eligible' && !validPhone ? 'verify_contact' : eligibility
+    ]++;
   }
   const retryableCount = retryCounts.eligible;
   // A campaign whose tab went away sits in 'sending' with recipients
@@ -473,7 +484,10 @@ export default function BroadcastDetailPage() {
             <p className="text-muted-foreground mt-0.5">
               {isStalled
                 ? t('resumeStalledHint', { count: pendingCount })
-                : t('retryEligibilityHint', { eligible: retryableCount, failed: failedRecipients.length })}
+                : t('retryEligibilityHint', {
+                    eligible: retryableCount,
+                    failed: failedRecipients.length,
+                  })}
             </p>
             {failedRecipients.length > 0 && (
               <p className="text-muted-foreground mt-1">
@@ -720,4 +734,3 @@ export default function BroadcastDetailPage() {
     </div>
   );
 }
-

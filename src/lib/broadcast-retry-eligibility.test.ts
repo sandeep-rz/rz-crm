@@ -11,16 +11,25 @@ const failed = {
   status: 'failed',
   whatsapp_message_id: 'wamid-1',
   error_message: '[131049] Marketing limit',
-  delivery_failed_at: new Date(now - BROADCAST_MARKETING_COOLDOWN_MS).toISOString(),
+  delivery_failed_at: new Date(
+    now - BROADCAST_MARKETING_COOLDOWN_MS
+  ).toISOString(),
 };
 
 describe('broadcast retry eligibility', () => {
   it('allows existing pre-acceptance failures but never unknown outcomes', () => {
-    expect(broadcastRetryEligibility({ status: 'failed' }, now)).toBe('eligible');
-    expect(broadcastRetryEligibility({
-      status: 'failed',
-      error_message: BROADCAST_DELIVERY_UNCONFIRMED,
-    }, now)).toBe('review');
+    expect(broadcastRetryEligibility({ status: 'failed' }, now)).toBe(
+      'eligible'
+    );
+    expect(
+      broadcastRetryEligibility(
+        {
+          status: 'failed',
+          error_message: BROADCAST_DELIVERY_UNCONFIRMED,
+        },
+        now
+      )
+    ).toBe('review');
   });
   it('requires the full marketing cooldown', () => {
     expect(broadcastRetryEligibility(failed, now - 1)).toBe('cooldown');
@@ -35,15 +44,32 @@ describe('broadcast retry eligibility', () => {
     ['131016', 'eligible'],
     ['131000', 'eligible'],
   ])('classifies Meta code %s as %s', (code, result) => {
-    expect(broadcastRetryEligibility({
-      ...failed, error_message: '[' + code + '] failure',
-    }, now)).toBe(result);
+    expect(
+      broadcastRetryEligibility(
+        {
+          ...failed,
+          error_message: '[' + code + '] failure',
+        },
+        now
+      )
+    ).toBe(result);
   });
   it('fails closed on missing timestamps, previous retries and delivered rows', () => {
-    expect(broadcastRetryEligibility({ ...failed, delivery_failed_at: null }, now)).toBe('review');
-    expect(broadcastRetryEligibility({ ...failed, retry_previous_message_id: 'old' }, now)).toBe('review');
-    expect(broadcastRetryEligibility({ ...failed, delivered_at: '2027-01-01' }, now)).toBe('review');
+    expect(
+      broadcastRetryEligibility({ ...failed, delivery_failed_at: null }, now)
+    ).toBe('review');
+    expect(
+      broadcastRetryEligibility(
+        { ...failed, retry_previous_message_id: 'old' },
+        now
+      )
+    ).toBe('review');
+    expect(
+      broadcastRetryEligibility({ ...failed, delivered_at: '2027-01-01' }, now)
+    ).toBe('review');
     for (const status of ['pending', 'sent', 'delivered', 'read', 'replied'])
-      expect(broadcastRetryEligibility({ ...failed, status }, now)).toBe('not_failed');
+      expect(broadcastRetryEligibility({ ...failed, status }, now)).toBe(
+        'not_failed'
+      );
   });
 });

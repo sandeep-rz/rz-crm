@@ -168,7 +168,11 @@ function planDb(fx: PlanFixture, writes: PlanWrites = {}): SupabaseClient {
         in: (col: string, vals: unknown) => {
           if (col === 'status') {
             writes.statusFilter = vals;
-            predicates.push((row) => row.status == null || (vals as string[]).includes(row.status as string));
+            predicates.push(
+              (row) =>
+                row.status == null ||
+                (vals as string[]).includes(row.status as string)
+            );
           }
           if (col === 'id') {
             writes.failedIds = vals;
@@ -214,9 +218,14 @@ function planDb(fx: PlanFixture, writes: PlanWrites = {}): SupabaseClient {
           }) => unknown
         ) => {
           if (table === 'broadcast_recipients') {
-            const rows = (fx.recipients ?? []).map((row) => ({ status: (writes.statusFilter as string[] | undefined)?.[0] ?? 'pending', ...row })).filter((row) =>
-              predicates.every((test) => test(row))
-            );
+            const rows = (fx.recipients ?? [])
+              .map((row) => ({
+                status:
+                  (writes.statusFilter as string[] | undefined)?.[0] ??
+                  'pending',
+                ...row,
+              }))
+              .filter((row) => predicates.every((test) => test(row)));
             return resolve({
               data: window
                 ? rows.slice(
@@ -549,7 +558,6 @@ it('resume excludes accepted and unconfirmed recipients even when their phones a
   expect(writes.failedUpdate).toBeUndefined();
 });
 
-
 it('plans only confirmed eligible Meta failures, preserving the original attempt snapshot', async () => {
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
   const failed = (id: string, code: number, timestamp = old, extra = {}) => ({
@@ -570,10 +578,14 @@ it('plans only confirmed eligible Meta failures, preserving the original attempt
         failed('cooldown', 131049, new Date().toISOString()),
         failed('unreachable', 131026),
         failed('experiment', 130472),
-        failed('already-retried', 131049, old, { retry_previous_message_id: 'old' }),
+        failed('already-retried', 131049, old, {
+          retry_previous_message_id: 'old',
+        }),
       ],
     }),
-    'acct-1', 'bc-1', 'failed'
+    'acct-1',
+    'bc-1',
+    'failed'
   );
   expect(plan.planned).toHaveLength(1);
   expect(plan.planned[0].confirmedRetry).toEqual({

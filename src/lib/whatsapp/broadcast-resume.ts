@@ -189,9 +189,12 @@ export async function planBroadcastResume(
       error: recError,
     } = await db
       .from('broadcast_recipients')
-      .select('id, status, contact_id, template_params, whatsapp_message_id, error_message, delivery_failed_at, retry_previous_message_id, delivered_at, read_at, replied_at, contact:contacts(phone)', {
-        count: 'exact',
-      })
+      .select(
+        'id, status, contact_id, template_params, whatsapp_message_id, error_message, delivery_failed_at, retry_previous_message_id, delivered_at, read_at, replied_at, contact:contacts(phone)',
+        {
+          count: 'exact',
+        }
+      )
       .eq('broadcast_id', broadcastId)
       .in('status', statuses)
       .or(
@@ -212,8 +215,16 @@ export async function planBroadcastResume(
     if (page.length === 0) break;
     loaded += page.length;
     for (const row of page) {
-      if (row.status === 'failed' && broadcastRetryEligibility(row) !== 'eligible') continue;
-      if (row.status !== 'failed' && (row.status !== 'pending' || row.whatsapp_message_id)) continue;
+      if (
+        row.status === 'failed' &&
+        broadcastRetryEligibility(row) !== 'eligible'
+      )
+        continue;
+      if (
+        row.status !== 'failed' &&
+        (row.status !== 'pending' || row.whatsapp_message_id)
+      )
+        continue;
       const sanitized = sanitizePhoneForMeta(contactPhone(row) ?? '');
       if (isValidE164(sanitized)) {
         eligibleCount++;
@@ -349,4 +360,3 @@ export async function markBroadcastSending(
     .update({ status: 'sending', updated_at: new Date().toISOString() })
     .eq('id', broadcastId);
 }
-

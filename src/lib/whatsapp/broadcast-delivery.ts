@@ -24,12 +24,15 @@ export async function claimBroadcastRecipient(
     // Recheck eligibility at the point of sending; the snapshot must still
     // match the same confirmed failed attempt. Archive the failed ID and
     // atomically install the ordinary ambiguous-send guard before Meta.
-    if (broadcastRetryEligibility({
-      status: 'failed',
-      whatsapp_message_id: retry.messageId,
-      error_message: retry.error,
-      delivery_failed_at: retry.failedAt,
-    }) !== 'eligible') return false;
+    if (
+      broadcastRetryEligibility({
+        status: 'failed',
+        whatsapp_message_id: retry.messageId,
+        error_message: retry.error,
+        delivery_failed_at: retry.failedAt,
+      }) !== 'eligible'
+    )
+      return false;
     const { data, error } = await db
       .from('broadcast_recipients')
       .update({
@@ -104,4 +107,3 @@ export async function recordBroadcastRecipientFailure(
   const { error } = await query;
   if (error) throw new Error('Could not record broadcast recipient failure.');
 }
-

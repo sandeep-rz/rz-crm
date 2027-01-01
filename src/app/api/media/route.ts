@@ -47,7 +47,10 @@ export async function DELETE(request: Request) {
       );
     }
     if (bucketType !== 'crm-chat' && bucketType !== 'crm-flow') {
-      return NextResponse.json({ error: 'Invalid bucketType' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Invalid bucketType' },
+        { status: 400 }
+      );
     }
 
     const deleteAuth = authorizeCrmMediaDelete({

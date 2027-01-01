@@ -35,7 +35,10 @@ interface ContactOption {
 const SEARCH_DEBOUNCE_MS = 300;
 
 function sanitizeContactSearch(value: string) {
-  return value.replace(/[%_,.()]/g, ' ').replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/[%_,.()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function contactLabel(contact: ContactOption) {
@@ -211,23 +214,26 @@ export function ReservationGuestLink({
       : sourcePhone.trim() || null;
 
     try {
-      const response = await fetch(`/api/pms/reservations/${row.id}/guest-link`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contact_id: mode === 'existing' ? selectedContactId : undefined,
-          create_contact: mode === 'create',
-          name:
-            mode === 'existing'
-              ? (selectedContact?.name ?? name.trim()) || null
-              : name.trim() || null,
-          email:
-            mode === 'existing'
-              ? (selectedContact?.email ?? email.trim()) || null
-              : email.trim() || null,
-          phone: international,
-        }),
-      });
+      const response = await fetch(
+        `/api/pms/reservations/${row.id}/guest-link`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contact_id: mode === 'existing' ? selectedContactId : undefined,
+            create_contact: mode === 'create',
+            name:
+              mode === 'existing'
+                ? (selectedContact?.name ?? name.trim()) || null
+                : name.trim() || null,
+            email:
+              mode === 'existing'
+                ? (selectedContact?.email ?? email.trim()) || null
+                : email.trim() || null,
+            phone: international,
+          }),
+        }
+      );
       const payload = (await response.json()) as { error?: string };
       if (!response.ok) {
         setError(payload.error ?? 'Could not link guest.');

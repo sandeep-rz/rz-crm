@@ -9,10 +9,10 @@ Pattern matches **Rukiye Zara rz-api** (presigned PUT + CloudFront public URLs).
 
 Create both buckets in the **same region** as `APP_AWS_REGION` (recommended: `ap-south-1`, same as rz-pms).
 
-| Bucket name (example) | Env var | Purpose |
-|----------------------|---------|---------|
-| `rz-crm-chat-media` | `APP_AWS_S3_BUCKET_CRM_CHAT` | Inbox outbound, mirrored inbound, template header samples |
-| `rz-crm-flow-media` | `APP_AWS_S3_BUCKET_CRM_FLOW` | Flow builder `send_media` uploads |
+| Bucket name (example) | Env var                      | Purpose                                                   |
+| --------------------- | ---------------------------- | --------------------------------------------------------- |
+| `rz-crm-chat-media`   | `APP_AWS_S3_BUCKET_CRM_CHAT` | Inbox outbound, mirrored inbound, template header samples |
+| `rz-crm-flow-media`   | `APP_AWS_S3_BUCKET_CRM_FLOW` | Flow builder `send_media` uploads                         |
 
 **Block public access:** keep “Block all public access” **ON** on the bucket. Objects are served via **CloudFront**, not S3 website/public ACL.
 
@@ -42,10 +42,10 @@ Create **one distribution** (or two if you prefer isolation) with:
 
 **One distribution, two origins** (this is the live CRM setup):
 
-| Behavior precedence | Path pattern | Origin |
-|---------------------|--------------|--------|
-| 0 | `/flow/*` | `rz-crm-flow-media` |
-| 1 | `Default (*)` | `rz-crm-chat-media` |
+| Behavior precedence | Path pattern  | Origin              |
+| ------------------- | ------------- | ------------------- |
+| 0                   | `/flow/*`     | `rz-crm-flow-media` |
+| 1                   | `Default (*)` | `rz-crm-chat-media` |
 
 CRM writes:
 

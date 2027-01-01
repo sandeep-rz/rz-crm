@@ -23,11 +23,11 @@ let s3Client: S3Client | null = null;
 export function isCrmS3Configured(): boolean {
   return Boolean(
     process.env.APP_AWS_REGION &&
-      process.env.APP_AWS_ACCESS_KEY_ID &&
-      process.env.APP_AWS_SECRET_ACCESS_KEY &&
-      BUCKET_ENV['crm-chat'] &&
-      BUCKET_ENV['crm-flow'] &&
-      getCrmCloudfrontBaseUrl()
+    process.env.APP_AWS_ACCESS_KEY_ID &&
+    process.env.APP_AWS_SECRET_ACCESS_KEY &&
+    BUCKET_ENV['crm-chat'] &&
+    BUCKET_ENV['crm-flow'] &&
+    getCrmCloudfrontBaseUrl()
   );
 }
 
@@ -111,7 +111,8 @@ export async function presignCrmPutObject(args: {
   expiresInSeconds?: number;
 }): Promise<string> {
   const bucket = resolveCrmS3BucketName(args.bucketType);
-  if (!bucket) throw new Error(`S3 bucket not configured for ${args.bucketType}`);
+  if (!bucket)
+    throw new Error(`S3 bucket not configured for ${args.bucketType}`);
 
   const command = new PutObjectCommand({
     Bucket: bucket,
@@ -131,7 +132,8 @@ export async function putCrmObject(args: {
   cacheControl?: string;
 }): Promise<void> {
   const bucket = resolveCrmS3BucketName(args.bucketType);
-  if (!bucket) throw new Error(`S3 bucket not configured for ${args.bucketType}`);
+  if (!bucket)
+    throw new Error(`S3 bucket not configured for ${args.bucketType}`);
 
   await getS3Client().send(
     new PutObjectCommand({
@@ -149,7 +151,8 @@ export async function deleteCrmObjectByKey(args: {
   key: string;
 }): Promise<void> {
   const bucket = resolveCrmS3BucketName(args.bucketType);
-  if (!bucket) throw new Error(`S3 bucket not configured for ${args.bucketType}`);
+  if (!bucket)
+    throw new Error(`S3 bucket not configured for ${args.bucketType}`);
 
   await getS3Client().send(
     new DeleteObjectCommand({

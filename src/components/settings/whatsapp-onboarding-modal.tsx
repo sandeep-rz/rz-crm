@@ -14,12 +14,7 @@ import { cn } from '@/lib/utils';
 import type { SignupMode } from '@/lib/whatsapp/embedded-signup-context';
 
 export type OnboardingWizardPhase =
-  | 'idle'
-  | 'preparing'
-  | 'ready'
-  | 'signup'
-  | 'unconfirmed'
-  | 'saving';
+  'idle' | 'preparing' | 'ready' | 'signup' | 'unconfirmed' | 'saving';
 
 const STEPS = [
   { id: 1, title: 'Choose path', hint: 'Business app or new number' },
@@ -156,7 +151,9 @@ function StepRow({
           current &&
             !done &&
             'border-emerald-600 text-emerald-700 dark:text-emerald-400',
-          !done && !current && 'border-muted-foreground/30 text-muted-foreground'
+          !done &&
+            !current &&
+            'border-muted-foreground/30 text-muted-foreground'
         )}
       >
         {done ? (

@@ -113,8 +113,7 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const raw = event.notification.data && event.notification.data.target;
   const path =
-    typeof raw === 'string' &&
-    /^\/inbox(?:\?c=[0-9a-f-]{36})?$/i.test(raw)
+    typeof raw === 'string' && /^\/inbox(?:\?c=[0-9a-f-]{36})?$/i.test(raw)
       ? raw
       : '/inbox';
   const target = new URL(path, self.location.origin).href;

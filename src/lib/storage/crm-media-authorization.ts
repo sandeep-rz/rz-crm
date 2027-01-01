@@ -6,10 +6,7 @@ import {
   accountPathFromCrmObjectKey,
   type CrmMediaBucketType,
 } from './crm-media-types';
-import {
-  getCrmCloudfrontBaseUrl,
-  parseCrmObjectKeyFromUrl,
-} from './crm-s3';
+import { getCrmCloudfrontBaseUrl, parseCrmObjectKeyFromUrl } from './crm-s3';
 
 type AuthResult = { ok: true } | { ok: false; status: number; error: string };
 

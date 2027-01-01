@@ -9,7 +9,7 @@
 
 ### 1.1 Architecture (not “Supabase Storage for blobs”)
 
-- **Binary files:** AWS **S3** buckets (one physical bucket per *purpose*).
+- **Binary files:** AWS **S3** buckets (one physical bucket per _purpose_).
 - **URLs saved in Postgres:** **CloudFront** base URL + object key (not raw S3 URLs in normal flows).
 - **Credentials:** Server-only on **rz-api** (`APP_AWS_*`). Browsers never get long-lived AWS keys.
 - **Upload path:** Presigned **PUT** (60s) from rz-api → client uploads **directly to S3** → app persists `fileUrl` in the database.
@@ -33,15 +33,15 @@ References:
 
 Shared type: `packages/rz-shared/types/s3Types.ts`.
 
-| `bucketType` | Env var (rz-api `BUCKET_MAP`) | Typical use |
-|--------------|----------------------------------|-------------|
-| `listings` | `APP_AWS_S3_BUCKET_LISTINGS` | Listing space photos |
-| `space-images` | `APP_AWS_S3_BUCKET_SPACE_IMAGES` | System/catalog space images |
-| `property-details` | `APP_AWS_S3_BUCKET_PROPERTY_DETAILS` | Property logos, arrival-guide assets |
-| `user-documents` | `APP_AWS_S3_BUCKET_USER_DOCUMENTS` | Profile / ID uploads |
-| `booking-engine-design` | `APP_AWS_S3_BUCKET_BOOKING_ENGINE_DESIGN` | Host booking-engine branding |
-| `app-modules` | `APP_AWS_S3_BUCKET_APP_MODULES` | App store module assets |
-| `host-resources` | `APP_AWS_S3_BUCKET_HOST_RESOURCES` | Host resource PDFs/images (optional separate CloudFront: `APP_CLOUDFRONT_HOST_RESOURCES_URL`) |
+| `bucketType`            | Env var (rz-api `BUCKET_MAP`)             | Typical use                                                                                   |
+| ----------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `listings`              | `APP_AWS_S3_BUCKET_LISTINGS`              | Listing space photos                                                                          |
+| `space-images`          | `APP_AWS_S3_BUCKET_SPACE_IMAGES`          | System/catalog space images                                                                   |
+| `property-details`      | `APP_AWS_S3_BUCKET_PROPERTY_DETAILS`      | Property logos, arrival-guide assets                                                          |
+| `user-documents`        | `APP_AWS_S3_BUCKET_USER_DOCUMENTS`        | Profile / ID uploads                                                                          |
+| `booking-engine-design` | `APP_AWS_S3_BUCKET_BOOKING_ENGINE_DESIGN` | Host booking-engine branding                                                                  |
+| `app-modules`           | `APP_AWS_S3_BUCKET_APP_MODULES`           | App store module assets                                                                       |
+| `host-resources`        | `APP_AWS_S3_BUCKET_HOST_RESOURCES`        | Host resource PDFs/images (optional separate CloudFront: `APP_CLOUDFRONT_HOST_RESOURCES_URL`) |
 
 **Note:** “rz-pms” and “rz-stays” are **apps**, not bucket IDs. Physical buckets are configured per env (example hostname in rz-pms `next.config.js`: `rz-stays-listing-images.s3.ap-south-1.amazonaws.com` with delivery via `d1nhsxm95ezlou.cloudfront.net` / `d1xdybdew94mcm.cloudfront.net`).
 
@@ -81,11 +81,11 @@ CRM is a **standalone** Next app: uploads go **directly** to Supabase Storage wi
 
 ### 2.1 Buckets (Supabase `storage.buckets`)
 
-| Supabase bucket | Purpose | Public? | Max size |
-|-----------------|---------|---------|----------|
-| `chat-media` | Inbox outbound, template header samples, **mirrored inbound** WhatsApp | **Yes** (migration 109 — Meta must fetch outbound URLs) | 16 MB / object |
-| `flow-media` | Flow builder `send_media` node | Public | 16 MB |
-| `avatars` | Profile photos | Public | (migration 008) |
+| Supabase bucket | Purpose                                                                | Public?                                                 | Max size        |
+| --------------- | ---------------------------------------------------------------------- | ------------------------------------------------------- | --------------- |
+| `chat-media`    | Inbox outbound, template header samples, **mirrored inbound** WhatsApp | **Yes** (migration 109 — Meta must fetch outbound URLs) | 16 MB / object  |
+| `flow-media`    | Flow builder `send_media` node                                         | Public                                                  | 16 MB           |
+| `avatars`       | Profile photos                                                         | Public                                                  | (migration 008) |
 
 Path convention (migrations 020/023):
 
@@ -98,25 +98,25 @@ Helper: `src/lib/storage/upload-media.ts` (`buildMediaPath`, `uploadAccountMedia
 
 ### 2.2 Write paths (code map)
 
-| Flow | Mechanism | File(s) |
-|------|-----------|---------|
-| Agent sends image/video/doc/voice in inbox | Browser `uploadAccountMedia('chat-media', file)` → public URL in `messages.media_url` | `message-composer.tsx`, `message-thread.tsx` |
-| Inbound WhatsApp media (mirror on) | Webhook: Meta download → `mirrorInboundMedia` → Supabase upload → **7-day signed URL** stored | `webhook-processor.ts`, `mirror-inbound-media.ts` |
-| Inbound fallback | Proxy only: `/api/whatsapp/media/{id}` (no Supabase object; Vercel + Meta egress) | `media/[mediaId]/route.ts` |
-| Template media header sample | `uploadAccountMedia('chat-media', file)` | `template-manager.tsx` |
-| Server fetches header for Meta Resumable Upload | `fetch(header_media_url)` — must be **publicly reachable** | `template-header-handle.ts` |
-| Flow send_media | `uploadAccountMedia('flow-media', file)` | `node-config-form.tsx` |
-| Profile avatar | Direct `supabase.storage.from('avatars')` | `profile-form.tsx` |
-| Conversation delete GC | Parse Supabase public URL → `storage.remove` | `delete-conversation.ts` (`ownedChatMediaPath` hard-coded to Supabase origin + `/storage/v1/object/public/chat-media/`) |
+| Flow                                            | Mechanism                                                                                     | File(s)                                                                                                                 |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Agent sends image/video/doc/voice in inbox      | Browser `uploadAccountMedia('chat-media', file)` → public URL in `messages.media_url`         | `message-composer.tsx`, `message-thread.tsx`                                                                            |
+| Inbound WhatsApp media (mirror on)              | Webhook: Meta download → `mirrorInboundMedia` → Supabase upload → **7-day signed URL** stored | `webhook-processor.ts`, `mirror-inbound-media.ts`                                                                       |
+| Inbound fallback                                | Proxy only: `/api/whatsapp/media/{id}` (no Supabase object; Vercel + Meta egress)             | `media/[mediaId]/route.ts`                                                                                              |
+| Template media header sample                    | `uploadAccountMedia('chat-media', file)`                                                      | `template-manager.tsx`                                                                                                  |
+| Server fetches header for Meta Resumable Upload | `fetch(header_media_url)` — must be **publicly reachable**                                    | `template-header-handle.ts`                                                                                             |
+| Flow send_media                                 | `uploadAccountMedia('flow-media', file)`                                                      | `node-config-form.tsx`                                                                                                  |
+| Profile avatar                                  | Direct `supabase.storage.from('avatars')`                                                     | `profile-form.tsx`                                                                                                      |
+| Conversation delete GC                          | Parse Supabase public URL → `storage.remove`                                                  | `delete-conversation.ts` (`ownedChatMediaPath` hard-coded to Supabase origin + `/storage/v1/object/public/chat-media/`) |
 
 ### 2.3 Read paths (egress drivers)
 
-| Consumer | Behavior |
-|----------|----------|
-| Inbox images | Public or signed Supabase URL; `use-media-blob-url.ts` |
-| Video/audio | Stream from `media_url` directly |
-| Meta outbound send | **GET** public `chat-media` URL once per send |
-| Template submit | Server **GET** `header_media_url` |
+| Consumer           | Behavior                                               |
+| ------------------ | ------------------------------------------------------ |
+| Inbox images       | Public or signed Supabase URL; `use-media-blob-url.ts` |
+| Video/audio        | Stream from `media_url` directly                       |
+| Meta outbound send | **GET** public `chat-media` URL once per send          |
+| Template submit    | Server **GET** `header_media_url`                      |
 
 All of the above bill **Supabase Storage egress** (and storage GB) when URLs point at `*.supabase.co/storage/...`.
 
@@ -131,17 +131,17 @@ All of the above bill **Supabase Storage egress** (and storage GB) when URLs poi
 
 ## 3. What to mirror from Rukiye Zara (pattern checklist)
 
-| RZ pattern | CRM equivalent |
-|------------|----------------|
-| S3 bucket per domain | Recommend **at least one** CRM bucket (e.g. chat); optional second for flow media |
-| `bucketType` → env var map | e.g. `crm-chat`, `crm-flow` or `APP_AWS_S3_BUCKET_CRM_CHAT` |
-| CloudFront URL in DB | Store `https://{cdn}/{key}` in `messages.media_url`, flow node config, templates |
-| Presigned PUT for browser uploads | New CRM route: `POST /api/files/presigned-urls` (or `/api/media/presign`) — **authorize by `account_id`**, not listing UUID |
-| Server-side `PutObject` for webhooks | Replace `mirrorInboundMedia` Supabase upload with `uploadImageToS3`-style helper |
-| Authorized delete by URL + bucketType | Extend delete GC + composer cancel to parse CloudFront base + key |
-| No AWS keys in browser | Only presigned PUT / CRM session |
-| `folderPath` tenancy | Keep **`account-{uuid}`** as first key segment (matches existing RLS mental model) |
-| Optional WebP | **Not required** for WhatsApp (Meta wants specific MIME types); do not copy listing WebP pipeline blindly |
+| RZ pattern                            | CRM equivalent                                                                                                              |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| S3 bucket per domain                  | Recommend **at least one** CRM bucket (e.g. chat); optional second for flow media                                           |
+| `bucketType` → env var map            | e.g. `crm-chat`, `crm-flow` or `APP_AWS_S3_BUCKET_CRM_CHAT`                                                                 |
+| CloudFront URL in DB                  | Store `https://{cdn}/{key}` in `messages.media_url`, flow node config, templates                                            |
+| Presigned PUT for browser uploads     | New CRM route: `POST /api/files/presigned-urls` (or `/api/media/presign`) — **authorize by `account_id`**, not listing UUID |
+| Server-side `PutObject` for webhooks  | Replace `mirrorInboundMedia` Supabase upload with `uploadImageToS3`-style helper                                            |
+| Authorized delete by URL + bucketType | Extend delete GC + composer cancel to parse CloudFront base + key                                                           |
+| No AWS keys in browser                | Only presigned PUT / CRM session                                                                                            |
+| `folderPath` tenancy                  | Keep **`account-{uuid}`** as first key segment (matches existing RLS mental model)                                          |
+| Optional WebP                         | **Not required** for WhatsApp (Meta wants specific MIME types); do not copy listing WebP pipeline blindly                   |
 
 **Intentional difference:** CRM does **not** need to route through **rz-api** unless you want one global files API. Same **library pattern** inside CRM (AWS SDK v3, shared env names) is enough.
 
@@ -151,11 +151,11 @@ All of the above bill **Supabase Storage egress** (and storage GB) when URLs poi
 
 Suggested **logical** names (you choose actual bucket names in AWS console):
 
-| Purpose | Suggested bucket name | `bucketType` (CRM-internal) | Key prefix |
-|---------|----------------------|-----------------------------|------------|
-| WhatsApp inbox + templates + mirrored inbound | e.g. `rz-crm-chat-media` | `crm-chat` | `account-{accountId}/...` and `account-{accountId}/inbound/...` |
-| Flow builder media | e.g. `rz-crm-flow-media` | `crm-flow` | `account-{accountId}/...` |
-| Avatars (phase 2) | same as chat or `rz-crm-avatars` | `crm-avatars` | `user-{userId}/...` or keep Supabase initially |
+| Purpose                                       | Suggested bucket name            | `bucketType` (CRM-internal) | Key prefix                                                      |
+| --------------------------------------------- | -------------------------------- | --------------------------- | --------------------------------------------------------------- |
+| WhatsApp inbox + templates + mirrored inbound | e.g. `rz-crm-chat-media`         | `crm-chat`                  | `account-{accountId}/...` and `account-{accountId}/inbound/...` |
+| Flow builder media                            | e.g. `rz-crm-flow-media`         | `crm-flow`                  | `account-{accountId}/...`                                       |
+| Avatars (phase 2)                             | same as chat or `rz-crm-avatars` | `crm-avatars`               | `user-{userId}/...` or keep Supabase initially                  |
 
 **CloudFront:** One distribution (or reuse existing) with origin = chat bucket; `APP_CLOUDFRONT_URL` (and optionally `APP_CLOUDFRONT_CRM_URL` if you split distributions).
 
@@ -217,12 +217,12 @@ Using the **same** `APP_AWS_*` and `APP_CLOUDFRONT_URL` as rz-api is fine if IAM
 
 ## 6. Decision: before production vs later
 
-| | Supabase-only (today) | S3 before prod (recommended for you) |
-|--|------------------------|--------------------------------------|
-| Cost surprise risk | High (egress on inbox + Meta) | Low (matches PMS experience) |
-| Engineering | Done | One focused storage vertical (~facade + presign + mirror + URL parsing) |
-| Meta compatibility | Public bucket already | CloudFront public GET |
-| rz-api coupling | None | None required |
+|                    | Supabase-only (today)         | S3 before prod (recommended for you)                                    |
+| ------------------ | ----------------------------- | ----------------------------------------------------------------------- |
+| Cost surprise risk | High (egress on inbox + Meta) | Low (matches PMS experience)                                            |
+| Engineering        | Done                          | One focused storage vertical (~facade + presign + mirror + URL parsing) |
+| Meta compatibility | Public bucket already         | CloudFront public GET                                                   |
+| rz-api coupling    | None                          | None required                                                           |
 
 **Recommendation:** Implement **S3 + CloudFront for `chat-media` and `flow-media` before production**, using the Rukiye Zara presign + CDN URL pattern. Keep **avatars** on Supabase initially unless you want zero Storage egress.
 

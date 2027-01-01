@@ -28,7 +28,7 @@ export function PwaRuntime() {
   return (
     <div
       role="status"
-      className="border-border bg-amber-500/10 text-foreground border-b px-4 py-2 text-center text-sm"
+      className="border-border text-foreground border-b bg-amber-500/10 px-4 py-2 text-center text-sm"
     >
       {t('offline')}
     </div>

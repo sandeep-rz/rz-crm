@@ -44,7 +44,10 @@ export async function POST(request: Request) {
       );
     }
     if (bucketType !== 'crm-chat' && bucketType !== 'crm-flow') {
-      return NextResponse.json({ error: 'Invalid bucketType' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Invalid bucketType' },
+        { status: 400 }
+      );
     }
     if (!isAllowedCrmMimeType(bucketType, fileType)) {
       return NextResponse.json(
@@ -54,7 +57,8 @@ export async function POST(request: Request) {
     }
 
     const subfolder = sanitizeClientSubfolder(body.subfolder);
-    const rawName = body.fileName?.trim() || `upload.${fileType.split('/')[1] || 'bin'}`;
+    const rawName =
+      body.fileName?.trim() || `upload.${fileType.split('/')[1] || 'bin'}`;
     if (rawName.includes('/') || rawName.includes('\\')) {
       return NextResponse.json({ error: 'Invalid fileName' }, { status: 400 });
     }

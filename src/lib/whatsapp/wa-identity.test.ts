@@ -203,9 +203,9 @@ describe('isPlaceholderContactName', () => {
       true
     );
     expect(isPlaceholderContactName({ phone: '15551230000' })).toBe(true);
-    expect(
-      isPlaceholderContactName({ name: '  ', phone: '15551230000' })
-    ).toBe(true);
+    expect(isPlaceholderContactName({ name: '  ', phone: '15551230000' })).toBe(
+      true
+    );
   });
 
   it('treats the contact own phone number as a placeholder in any format', () => {

@@ -455,7 +455,9 @@ async function handleStatusUpdate(
     const { error: recUpdateErr } = await supabaseAdmin()
       .from('broadcast_recipients')
       .update(update)
-      .eq('id', recipient.id);
+      .eq('id', recipient.id)
+      .eq('whatsapp_message_id', status.id)
+      .eq('status', recipient.status);
 
     if (recUpdateErr) {
       console.error('Error updating broadcast recipient status:', recUpdateErr);
@@ -1617,3 +1619,4 @@ async function findOrCreateConversation(
 
   return { conversation: newConv, created: true };
 }
+

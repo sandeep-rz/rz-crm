@@ -26,6 +26,7 @@ import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
 import type { MessageTemplate } from '@/types';
+import type { ConfirmedBroadcastRetry } from '@/lib/broadcast-retry-eligibility';
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder';
 import { listMessageVariableDefinitions } from '@/lib/message-variables/catalog';
 import { semanticBroadcastTemplateIssue } from '@/lib/broadcast-message-variables';
@@ -77,6 +78,7 @@ interface PlannedRecipient {
   phone: string;
   params: string[];
   messageParams?: SendTimeParams;
+  confirmedRetry?: ConfirmedBroadcastRetry;
 }
 
 export interface BroadcastPlan {
@@ -368,13 +370,13 @@ export async function deliverBroadcast(
     if (recipientError || !saved) continue;
     // Acceptance is durable even if Inbox persistence or a browser status
     // update failed. A recovery pass must not deliver it a second time.
-    if (saved.whatsapp_message_id) {
+    if (saved.whatsapp_message_id && !recipient.confirmedRetry) {
       await db
         .from('broadcast_recipients')
         .update({ status: 'sent' })
         .eq('id', recipient.recipientRowId)
         .eq('broadcast_id', plan.broadcastId)
-        .in('status', ['pending', 'failed']);
+        .eq('status', 'pending');
       continue;
     }
     const destination = await validateBroadcastRecipientPhone(
@@ -428,7 +430,7 @@ export async function deliverBroadcast(
       }
     }
     try {
-      if (!(await claimBroadcastRecipient(db, identity))) continue;
+      if (!(await claimBroadcastRecipient(db, identity, recipient.confirmedRetry))) continue;
     } catch {
       console.error('[broadcast] Recipient claim unavailable.', {
         recipientId: recipient.recipientRowId,
@@ -566,3 +568,4 @@ export async function finalizeBroadcastStatus(
     })
     .eq('id', broadcastId);
 }
+

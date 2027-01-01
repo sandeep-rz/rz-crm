@@ -37,6 +37,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getBroadcastStatus, getRecipientStatus } from '@/lib/broadcast-status';
+import { broadcastRetryEligibility } from '@/lib/broadcast-retry-eligibility';
+import { isValidE164, sanitizePhoneForMeta } from '@/lib/whatsapp/phone-utils';
+import { fetchAllPages } from '@/lib/supabase/paged-query';
 import { useTranslations } from 'next-intl';
 import { useWhatsAppCapability } from '@/hooks/use-whatsapp-capability';
 import { WhatsAppCapabilityGate } from '@/components/whatsapp/whatsapp-required-state';
@@ -158,6 +161,7 @@ export default function BroadcastDetailPage() {
   const [broadcast, setBroadcast] = useState<Broadcast | null>(null);
   const [recipients, setRecipients] = useState<BroadcastRecipient[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retryNow, setRetryNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<RecipientStatus | 'all'>(
     'all'
@@ -181,14 +185,16 @@ export default function BroadcastDetailPage() {
       if (bcError) throw bcError;
       setBroadcast(bc);
 
-      const { data: recs, error: recsError } = await supabase
-        .from('broadcast_recipients')
-        .select('*, contact:contacts(*)')
-        .eq('broadcast_id', broadcastId)
-        .order('created_at', { ascending: false });
-
-      if (recsError) throw recsError;
-      setRecipients(recs ?? []);
+      const recs = await fetchAllPages<BroadcastRecipient>((from, to) =>
+        supabase
+          .from('broadcast_recipients')
+          .select('*, contact:contacts(*)')
+          .eq('broadcast_id', broadcastId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      );
+      setRecipients(recs);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('notFound'));
     } finally {
@@ -200,6 +206,11 @@ export default function BroadcastDetailPage() {
     if (!whatsapp.available) return;
     void fetchData();
   }, [fetchData, whatsapp.available]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setRetryNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const filteredRecipients = useMemo(
     () =>
@@ -335,7 +346,14 @@ export default function BroadcastDetailPage() {
   const status = getBroadcastStatus(broadcast.status);
 
   const pendingCount = recipients.filter((r) => r.status === 'pending').length;
-  const retryableCount = recipients.filter((r) => r.status === 'failed').length;
+  const failedRecipients = recipients.filter((r) => r.status === 'failed');
+  const retryCounts = { eligible: 0, cooldown: 0, verify_contact: 0, meta_restricted: 0, review: 0, not_failed: 0 };
+  for (const recipient of failedRecipients) {
+    const eligibility = broadcastRetryEligibility(recipient, retryNow);
+    const validPhone = isValidE164(sanitizePhoneForMeta(recipient.contact?.phone ?? ''));
+    retryCounts[eligibility === 'eligible' && !validPhone ? 'verify_contact' : eligibility]++;
+  }
+  const retryableCount = retryCounts.eligible;
   // A campaign whose tab went away sits in 'sending' with recipients
   // still pending and nothing left to move them. Name that state rather
   // than leaving a permanently pulsing "sending" badge.
@@ -446,7 +464,7 @@ export default function BroadcastDetailPage() {
 
       {/* Resume / retry (issue #472). Only rendered when there is
           actually something outstanding. */}
-      {(pendingCount > 0 || retryableCount > 0) && (
+      {(pendingCount > 0 || failedRecipients.length > 0) && (
         <div className="border-border bg-card flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
           <div className="text-sm">
             <p className="text-foreground font-medium">
@@ -455,8 +473,18 @@ export default function BroadcastDetailPage() {
             <p className="text-muted-foreground mt-0.5">
               {isStalled
                 ? t('resumeStalledHint', { count: pendingCount })
-                : t('resumeHint', { count: retryableCount })}
+                : t('retryEligibilityHint', { eligible: retryableCount, failed: failedRecipients.length })}
             </p>
+            {failedRecipients.length > 0 && (
+              <p className="text-muted-foreground mt-1">
+                {t('retryEligibilityDetails', {
+                  cooldown: retryCounts.cooldown,
+                  verify: retryCounts.verify_contact,
+                  restricted: retryCounts.meta_restricted,
+                  review: retryCounts.review,
+                })}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {pendingCount > 0 && (
@@ -473,12 +501,12 @@ export default function BroadcastDetailPage() {
                 {t('resumePending', { count: pendingCount })}
               </Button>
             )}
-            {retryableCount > 0 && (
+            {failedRecipients.length > 0 && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => handleResume('failed')}
-                disabled={resumingScope !== null}
+                disabled={resumingScope !== null || retryableCount === 0}
                 className="border-border text-muted-foreground hover:bg-muted"
               >
                 {resumingScope === 'failed' ? (
@@ -692,3 +720,4 @@ export default function BroadcastDetailPage() {
     </div>
   );
 }
+

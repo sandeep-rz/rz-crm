@@ -23,7 +23,12 @@ import {
   BroadcastError,
   type BroadcastPlan,
 } from '@/lib/whatsapp/broadcast-core';
-import { BROADCAST_DELIVERY_UNCONFIRMED } from './broadcast-delivery';
+import {
+  BROADCAST_DELIVERY_UNCONFIRMED,
+  broadcastRetryEligibility,
+  confirmedBroadcastRetry,
+  type RetryRecipient,
+} from '@/lib/broadcast-retry-eligibility';
 import { resolveWhatsAppConnection } from '@/lib/whatsapp/connection-resolver';
 import { DELIVERY_LOCK_STALE_MS } from '@/lib/whatsapp/broadcast-delivery-lease';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
@@ -123,7 +128,7 @@ export interface ResumePlan {
   unsendable: number;
 }
 
-interface RecipientRow {
+interface RecipientRow extends RetryRecipient {
   id: string;
   template_params: unknown;
   contact_id?: string | null;
@@ -171,25 +176,24 @@ export async function planBroadcastResume(
   const sendable: RecipientRow[] = [];
   const unsendable: string[] = [];
   let loaded = 0;
+  let eligibleCount = 0;
   let inScopeCount: number | null = null;
 
-  // Bound sends, not scans: invalid phones must not hide a later sendable page.
-  // Delay updates until scanning finishes so offset pages cannot shift when
-  // pending invalid rows become failed. Keep acceptance/unknown guards on every
-  // read and write, including retrying an existing failed audience.
-  while (sendable.length < RESUME_MAX_PER_REQUEST) {
+  // Scan all pages for an accurate eligible backlog, retaining only one
+  // bounded batch. Delay writes so offset pages cannot shift during the
+  // scan. Confirmed failures are re-checked atomically at the send claim.
+  while (true) {
     const {
       data: rawRows,
       count,
       error: recError,
     } = await db
       .from('broadcast_recipients')
-      .select('id, contact_id, template_params, contact:contacts(phone)', {
+      .select('id, status, contact_id, template_params, whatsapp_message_id, error_message, delivery_failed_at, retry_previous_message_id, delivered_at, read_at, replied_at, contact:contacts(phone)', {
         count: 'exact',
       })
       .eq('broadcast_id', broadcastId)
       .in('status', statuses)
-      .is('whatsapp_message_id', null)
       .or(
         `error_message.is.null,error_message.neq.${BROADCAST_DELIVERY_UNCONFIRMED}`
       )
@@ -208,9 +212,13 @@ export async function planBroadcastResume(
     if (page.length === 0) break;
     loaded += page.length;
     for (const row of page) {
+      if (row.status === 'failed' && broadcastRetryEligibility(row) !== 'eligible') continue;
+      if (row.status !== 'failed' && (row.status !== 'pending' || row.whatsapp_message_id)) continue;
       const sanitized = sanitizePhoneForMeta(contactPhone(row) ?? '');
-      if (isValidE164(sanitized)) sendable.push(row);
-      else unsendable.push(row.id);
+      if (isValidE164(sanitized)) {
+        eligibleCount++;
+        if (sendable.length < RESUME_MAX_PER_REQUEST) sendable.push(row);
+      } else if (!row.whatsapp_message_id) unsendable.push(row.id);
     }
     if (inScopeCount !== null && loaded >= inScopeCount) break;
   }
@@ -230,17 +238,14 @@ export async function planBroadcastResume(
       );
   }
 
-  const slice = sendable.slice(0, RESUME_MAX_PER_REQUEST);
-  const remaining =
-    sendable.length -
-    slice.length +
-    Math.max(0, (inScopeCount ?? loaded) - loaded);
+  const slice = sendable;
+  const remaining = eligibleCount - slice.length;
 
   if (slice.length === 0) {
     throw new BroadcastError(
       'nothing_to_resume',
       scope === 'failed'
-        ? 'This broadcast has no failed recipients to retry'
+        ? 'No failed recipients are currently eligible for a safe retry. Check the failure reasons and cooldown.'
         : 'This broadcast has no recipients left to send',
       400
     );
@@ -312,11 +317,13 @@ export async function planBroadcastResume(
     templateRow: resolvedTemplate.row,
     planned: slice.map((row) => {
       const frozen = frozenTemplateParams(row.template_params);
+      const retry = confirmedBroadcastRetry(row);
       return {
         recipientRowId: row.id,
         contactId: row.contact_id ?? undefined,
         phone: sanitizePhoneForMeta(contactPhone(row) ?? ''),
         params: frozen.params ?? frozen.messageParams?.body ?? [],
+        ...(retry ? { confirmedRetry: retry } : {}),
         ...(frozen.messageParams
           ? { messageParams: frozen.messageParams }
           : {}),
@@ -342,3 +349,4 @@ export async function markBroadcastSending(
     .update({ status: 'sending', updated_at: new Date().toISOString() })
     .eq('id', broadcastId);
 }
+

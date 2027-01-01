@@ -1138,6 +1138,8 @@
       "resumeTitle": "Some recipients need another attempt",
       "resumeStalledTitle": "This campaign stopped part-way",
       "resumeHint": "{count} recipients failed. Retrying sends them again from the server.",
+      "retryEligibilityHint": "{eligible} of {failed} failed recipients are eligible for retry.",
+      "retryEligibilityDetails": "Waiting for cooldown: {cooldown} · Verify contact: {verify} · Meta restricted: {restricted} · Needs review: {review}",
       "resumeStalledHint": "{count} recipients were never sent — the browser tab running this campaign was closed before it finished. Resuming completes it from the server.",
       "resumePending": "Resume sending ({count})",
       "retryFailed": "Retry failed ({count})",

@@ -513,6 +513,10 @@ export interface BroadcastRecipient {
    * Added in migration 003.
    */
   whatsapp_message_id?: string;
+  delivery_failed_at?: string | null;
+  retry_previous_message_id?: string | null;
+  retry_previous_error?: string | null;
+  retry_previous_failed_at?: string | null;
   /**
    * Positional body values for this recipient's template send
    * ({{1}}, {{2}}, …), frozen when the broadcast was planned so a
@@ -791,3 +795,4 @@ export interface QuickReply {
   created_at: string;
   updated_at: string;
 }
+

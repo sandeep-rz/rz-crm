@@ -1138,6 +1138,8 @@
       "resumeTitle": "Alguns destinatários precisam de outra tentativa",
       "resumeStalledTitle": "Esta campanha parou no meio do caminho",
       "resumeHint": "{count} destinatários falharam. Tentar novamente reenvia para eles a partir do servidor.",
+      "retryEligibilityHint": "{eligible} de {failed} destinatários com falha podem ser reenviados.",
+      "retryEligibilityDetails": "Em espera: {cooldown} · Verificar contato: {verify} · Restrição da Meta: {restricted} · Revisão necessária: {review}",
       "resumeStalledHint": "{count} destinatários nunca receberam o envio — a aba do navegador que executava esta campanha foi fechada antes de terminar. Retomar conclui o envio a partir do servidor.",
       "resumePending": "Retomar envio ({count})",
       "retryFailed": "Tentar novamente os que falharam ({count})",

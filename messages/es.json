@@ -1138,6 +1138,8 @@
       "resumeTitle": "Algunos destinatarios necesitan otro intento",
       "resumeStalledTitle": "Esta campaña se detuvo a medio camino",
       "resumeHint": "{count} destinatarios fallaron. Reintentar les vuelve a enviar desde el servidor.",
+      "retryEligibilityHint": "{eligible} de {failed} destinatarios con errores pueden reintentarse.",
+      "retryEligibilityDetails": "En espera: {cooldown} · Verificar contacto: {verify} · Restricción de Meta: {restricted} · Requiere revisión: {review}",
       "resumeStalledHint": "{count} destinatarios nunca recibieron el envío: la pestaña del navegador que ejecutaba esta campaña se cerró antes de terminar. Reanudar la completa desde el servidor.",
       "resumePending": "Reanudar envío ({count})",
       "retryFailed": "Reintentar fallidos ({count})",

@@ -2,10 +2,12 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { MetaApiError } from './meta-api';
 
-// A durable, explicit guard in the existing failure fields. Written before
-// Meta, so a crash or timeout never turns an ambiguous send into a safe retry.
-export const BROADCAST_DELIVERY_UNCONFIRMED =
-  'WhatsApp delivery is unconfirmed. Retry is blocked to prevent duplicates.';
+import {
+  BROADCAST_DELIVERY_UNCONFIRMED,
+  broadcastRetryEligibility,
+  type ConfirmedBroadcastRetry,
+} from '@/lib/broadcast-retry-eligibility';
+export { BROADCAST_DELIVERY_UNCONFIRMED };
 
 export interface BroadcastRecipientIdentity {
   broadcastId: string;
@@ -15,8 +17,45 @@ export interface BroadcastRecipientIdentity {
 
 export async function claimBroadcastRecipient(
   db: SupabaseClient,
-  identity: BroadcastRecipientIdentity
+  identity: BroadcastRecipientIdentity,
+  retry?: ConfirmedBroadcastRetry
 ): Promise<boolean> {
+  if (retry) {
+    // Recheck eligibility at the point of sending; the snapshot must still
+    // match the same confirmed failed attempt. Archive the failed ID and
+    // atomically install the ordinary ambiguous-send guard before Meta.
+    if (broadcastRetryEligibility({
+      status: 'failed',
+      whatsapp_message_id: retry.messageId,
+      error_message: retry.error,
+      delivery_failed_at: retry.failedAt,
+    }) !== 'eligible') return false;
+    const { data, error } = await db
+      .from('broadcast_recipients')
+      .update({
+        status: 'failed',
+        whatsapp_message_id: null,
+        error_message: BROADCAST_DELIVERY_UNCONFIRMED,
+        retry_previous_message_id: retry.messageId,
+        retry_previous_error: retry.error,
+        retry_previous_failed_at: retry.failedAt,
+      })
+      .eq('id', identity.recipientId)
+      .eq('broadcast_id', identity.broadcastId)
+      .eq('contact_id', identity.contactId)
+      .eq('status', 'failed')
+      .eq('whatsapp_message_id', retry.messageId)
+      .eq('error_message', retry.error)
+      .eq('delivery_failed_at', retry.failedAt)
+      .is('retry_previous_message_id', null)
+      .is('delivered_at', null)
+      .is('read_at', null)
+      .is('replied_at', null)
+      .select('id');
+    if (error) throw new Error('Could not claim confirmed broadcast retry.');
+    return Boolean(data?.length);
+  }
+
   const { data, error } = await db
     .from('broadcast_recipients')
     .update({ status: 'failed', error_message: BROADCAST_DELIVERY_UNCONFIRMED })
@@ -65,3 +104,4 @@ export async function recordBroadcastRecipientFailure(
   const { error } = await query;
   if (error) throw new Error('Could not record broadcast recipient failure.');
 }
+
